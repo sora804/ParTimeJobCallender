@@ -1,0 +1,49 @@
+# CD(雛形): バックエンドをVMへSSHでデプロイする。
+# なぜ雛形のみ: ホスティング先が未決定(docs/未決定.md の2)で、動作確認できないため。
+# なぜ手動実行(workflow_dispatch)のみ: 未設定のまま push で自動実行されて失敗・誤デプロイするのを防ぐため。
+# ホスティングが決まったら、トリガーを push (main) に変えるか、CI成功後の実行に切り替える。
+name: CD (template)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# なぜ同時実行を禁止: デプロイが重なるとSQLiteの切替や再起動が競合するため。
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-backend:
+    runs-on: ubuntu-latest
+    # なぜenvironment: 秘密情報をproduction環境に閉じ込め、必要なら承認者を付けられるため。
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      # 必要なSecrets(未設定): DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY
+      # なぜSSH: 定期実行の常駐プロセスが要りサーバーレス不可のため、VMへ直接配置する想定(docs/backend/技術スタック.md)。
+      - name: SSH鍵を準備
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      # TODO: 配置先パスとサービス名はホスティング決定後に確定する。
+      # SQLiteファイル(DB)とバックアップは上書きしないよう、除外する。
+      - name: ソースを転送
+        run: |
+          rsync -az --delete \
+            --exclude '.venv' --exclude '*.db' --exclude '.env' \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            backend/ "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:~/app/backend/"
+
+      - name: 依存を同期してサービスを再起動
+        run: |
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            "cd ~/app/backend && uv sync --frozen --no-dev && sudo systemctl restart parttimejobcallender"
+
+  # フロントのデプロイ先(Next.jsの無料ホスティング)は未確認のため、ここには置かない。

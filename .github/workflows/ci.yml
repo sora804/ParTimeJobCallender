@@ -1,0 +1,91 @@
+# CI: push / PR のたびに、バックエンドとフロントエンドを検査する。
+# なぜGitHub Actions: リポジトリがGitHubにあり、追加サービス不要で予算0円に合うため。
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+# 同じブランチで新しい実行が始まったら古い実行を止める。
+# なぜ: 無料枠の実行時間を節約し、古い結果で混乱しないようにするため。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# なぜ最小権限: CIはコードを読むだけでよく、書き込み権限があると事故時の被害が増えるため。
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: backend (lint + test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      # なぜuv: プロジェクトがuvで管理されており、uv.lockで依存を固定できるため。
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      # .python-version(3.13)に従ってPythonを用意する。
+      - name: Pythonと依存をインストール
+        run: uv sync --frozen
+
+      - name: 静的解析 (Ruff)
+        run: uv run ruff check .
+
+      - name: 整形チェック (Ruff format)
+        run: uv run ruff format --check .
+
+      # なぜ終了コード5を許容: テストが1件もない初期段階でCIが落ち続けないようにするため。
+      # テストを書き始めたら、この許容は外してよい。
+      - name: テスト (pytest)
+        run: uv run pytest || [ $? -eq 5 ]
+
+  frontend:
+    name: frontend (lint + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      # なぜ存在確認: frontend/はまだ未作成(Next.js導入前)で、無い間はスキップして緑にするため。
+      # package.jsonができた時点で自動的に検査が始まる。
+      - name: package.jsonの有無を確認
+        id: detect
+        working-directory: .
+        run: |
+          if [ -f frontend/package.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "frontend/package.json がないため、フロントのCIをスキップします"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.exists == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 依存をインストール
+        if: steps.detect.outputs.exists == 'true'
+        run: npm ci
+
+      - name: Lint
+        if: steps.detect.outputs.exists == 'true'
+        run: npm run lint --if-present
+
+      - name: ビルド
+        if: steps.detect.outputs.exists == 'true'
+        run: npm run build --if-present
