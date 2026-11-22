@@ -4,10 +4,25 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "fastapi>=0.165.0",
+    "google-auth>=2.63.1",
+    "requests>=2.34.2",
+    "tzdata>=2026.6",
+    "uvicorn>=0.54.0",
+]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.ruff]
+# なぜ120: 日本語のコメントと、関数の説明コメント（CLAUDE.md の書き方）が長くなりやすいため。
+line-length = 120
+
+[tool.ruff.lint.flake8-bugbear]
+# なぜ: FastAPIは `Depends(...)` を引数の初期値に書くのが標準の使い方で、B008（初期値での関数呼び出し）の指摘は誤検出になるため。
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]

@@ -1,0 +1,79 @@
+"""FastAPIアプリの組み立て（各層をつなぐ場所）。
+
+起動: `uv run uvicorn app.main:app`
+フロント(Next.js)は `/api/*` をこのアプリへ転送する想定（docs/API境界の案.md の案B）。
+そのため、このアプリのパスには `/api` を付けず、外部に直接公開しない（localhostだけで待ち受ける）。
+層の構成と、データの流れは backend/README.md の「アーキテクチャ」を参照。
+"""
+
+from fastapi import FastAPI
+
+from app.api.error_handlers import register_error_handlers
+from app.api.routers import admin, auth, shifts
+from app.config import Settings, load_settings
+from app.infrastructure.database import connect, init_db
+from app.infrastructure.google_id_token import GoogleVerifier, verify_google_id_token
+from app.services import user_service
+
+# 開発用に登録する利用者。フロントの開発用ログイン（frontend/app/login/page.tsx）と同じ顔ぶれ。
+DEV_SEED_USERS = [
+    ("tanaka.taro@gmail.com", "田中 太郎", "worker"),
+    ("tencho.hanako@gmail.com", "店長 花子", "manager"),
+    ("sato.jiro@gmail.com", "佐藤 次郎", "worker"),
+    ("suzuki.misaki@gmail.com", "鈴木 美咲", "worker"),
+    ("takahashi.ken@gmail.com", "高橋 健", "worker"),
+    ("ito.sakura@gmail.com", "伊藤 さくら", "worker"),
+]
+
+
+# 起動時に、最初の利用者を登録する関数。すでにいる人は変更しない。
+# settings: Settings 設定（最初の管理者のメール、開発用データの有無）。
+def seed_initial_users(settings: Settings) -> None:
+    # ブロック: 登録する利用者の一覧を作る
+    users_to_seed: list[tuple[str, str, str]] = []
+    if settings.seed_dev_data:
+        users_to_seed.extend(DEV_SEED_USERS)
+    if settings.initial_admin_email:
+        users_to_seed.append((settings.initial_admin_email, "管理人", "manager"))
+
+    # ブロック: まだいない人だけ追加する
+    connection = connect(settings.db_path)
+    try:
+        user_service.seed_users(connection, users_to_seed)
+    finally:
+        connection.close()
+
+
+# アプリを組み立てる関数。テストでは設定を差し替えて呼ぶ。
+# settings: Settings | None 設定。省略すると環境変数から読む。
+# google_verifier: GoogleVerifier | None IDトークンの検証関数。省略すると本物のGoogle検証を使う。
+# 戻り値: FastAPI 組み立てたアプリ。
+def create_app(
+    settings: Settings | None = None,
+    google_verifier: GoogleVerifier | None = None,
+) -> FastAPI:
+    # ブロック: 設定を決めてDBを用意する
+    settings = settings or load_settings()
+    init_db(settings.db_path)
+    seed_initial_users(settings)
+
+    app = FastAPI(title="シフト管理API")
+    app.state.settings = settings
+    app.state.google_verifier = google_verifier or verify_google_id_token
+
+    # ブロック: ルーターとエラーの返し方を登録する
+    app.include_router(auth.router)
+    app.include_router(shifts.router)
+    app.include_router(admin.router)
+    register_error_handlers(app)
+    return app
+
+
+# uvicorn から使うアプリの実体は、最初にアクセスされたときに作る。
+# なぜ遅延: importしただけでDBファイルが作られるのを避け、テストが設定を差し替えやすくするため。
+def __getattr__(name: str) -> FastAPI:
+    if name == "app":
+        application = create_app()
+        globals()["app"] = application
+        return application
+    raise AttributeError(name)

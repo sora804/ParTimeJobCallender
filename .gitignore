@@ -8,3 +8,9 @@ wheels/
 
 # Virtual environments
 .venv
+
+# バックエンドのDB（個人情報を含むためGitに入れない）
+backend/data/
+*.db
+*.db-wal
+*.db-shm

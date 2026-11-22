@@ -1,0 +1,32 @@
+"""【API層】エラーの返し方。どのエラーも {code, message} の形にそろえる。
+
+なぜそろえる: フロントが code で分岐して、同時押下で落ちた場合と通常の失敗を区別して表示できるように。
+"""
+
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.domain.errors import DomainError
+
+
+# エラーの返し方を登録する関数。
+# app: FastAPI 登録先のアプリ。
+def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(DomainError)
+    async def handle_domain_error(_request: Request, error: DomainError) -> JSONResponse:
+        return JSONResponse(status_code=error.status_code, content=error.to_body())
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
+        # 入力の検証エラー。どの項目がどう誤りかを返す（秘密情報は含まない）
+        details: list[dict[str, Any]] = [
+            {"field": ".".join(str(part) for part in item["loc"][1:]), "message": item["msg"]}
+            for item in error.errors()
+        ]
+        return JSONResponse(
+            status_code=422,
+            content={"code": "invalid_request", "message": "入力内容が正しくありません", "errors": details},
+        )

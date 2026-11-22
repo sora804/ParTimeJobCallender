@@ -1,0 +1,103 @@
+"""テスト共通の部品。
+
+時刻は 2026-11-24(火) 10:00 日本時間に固定する。受付ルールが「今日」基準のため、固定しないと結果が日によって変わる。
+前提の曜日: 2026-11-22 は日曜、2026-11-29 は日曜、2026-12-01 は火曜。
+"""
+
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.dependencies import get_now
+from app.config import Settings
+from app.domain.rules import JST
+from app.main import create_app
+
+FIXED_NOW = datetime(2026, 11, 24, 10, 0, tzinfo=JST)
+
+WORKER = "tanaka.taro@gmail.com"
+OTHER_WORKER = "sato.jiro@gmail.com"
+MANAGER = "tencho.hanako@gmail.com"
+
+
+class Clock:
+    """テスト中に動かせる時計。"""
+
+    def __init__(self) -> None:
+        self.now = FIXED_NOW
+
+
+# テスト用の設定を作る関数。開発用ログインと開発用データを有効にし、DBは一時ファイルにする。
+# tmp_path: Path テストごとの一時ディレクトリ。
+# 戻り値: Settings テスト用の設定。
+def make_settings(tmp_path: Path) -> Settings:
+    return Settings(
+        db_path=str(tmp_path / "test.db"),
+        # httpxのテストクライアントはhttpなので、Secureを付けるとCookieが送られない
+        cookie_secure=False,
+        dev_login_enabled=True,
+        seed_dev_data=True,
+        google_client_id="test-client-id",
+    )
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    return make_settings(tmp_path)
+
+
+@pytest.fixture
+def app(settings: Settings, clock: Clock):
+    application = create_app(settings, google_verifier=lambda token, client_id: {})
+    application.dependency_overrides[get_now] = lambda: clock.now
+    return application
+
+
+@pytest.fixture
+def client(app) -> Iterator[TestClient]:
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+# 開発用ログインでログインしたクライアントを返す関数。
+# app: FastAPI テスト用のアプリ。
+# email: str ログインする利用者のメール。
+# 戻り値: TestClient Cookieにセッションが入ったクライアント（利用者ごとに別のクライアント）。
+def login_client(app, email: str) -> TestClient:
+    test_client = TestClient(app)
+    response = test_client.post("/auth/dev-login", json={"email": email})
+    assert response.status_code == 200, response.text
+    return test_client
+
+
+@pytest.fixture
+def worker(app) -> Iterator[TestClient]:
+    with login_client(app, WORKER) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def other_worker(app) -> Iterator[TestClient]:
+    with login_client(app, OTHER_WORKER) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def manager(app) -> Iterator[TestClient]:
+    with login_client(app, MANAGER) as test_client:
+        yield test_client
+
+
+# 提出の入力を作る関数。
+# slot_key: str 枠のキー。
+# 戻り値: dict 提出のリクエスト本文。
+def shift_body(slot_key: str, start_time: str = "11:00", end_time: str = "15:00", note: str = "") -> dict:
+    return {"slot_key": slot_key, "start_time": start_time, "end_time": end_time, "note": note}

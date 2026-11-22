@@ -44,10 +44,10 @@ jobs:
       - name: 整形チェック (Ruff format)
         run: uv run ruff format --check .
 
-      # なぜ終了コード5を許容: テストが1件もない初期段階でCIが落ち続けないようにするため。
-      # テストを書き始めたら、この許容は外してよい。
+      # テストが書かれたため、「テスト0件(終了コード5)を許容する」措置は外した。
+      # テストが消えたり集められなくなったりしたときに、CIで気づけるようにするため。
       - name: テスト (pytest)
-        run: uv run pytest || [ $? -eq 5 ]
+        run: uv run pytest
 
   frontend:
     name: frontend (lint + build)
@@ -85,6 +85,11 @@ jobs:
       - name: Lint
         if: steps.detect.outputs.exists == 'true'
         run: npm run lint --if-present
+
+      # なぜビルドの前: 受付ルールなどの純粋なロジックの壊れを、安い検査で先に見つけるため。
+      - name: 単体テスト
+        if: steps.detect.outputs.exists == 'true'
+        run: npm test --if-present
 
       - name: ビルド
         if: steps.detect.outputs.exists == 'true'

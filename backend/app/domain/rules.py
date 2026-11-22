@@ -1,0 +1,140 @@
+"""【ドメイン層】受付ルール。出典は backend/README.md の「業務ルール」。
+
+押せるか・押せない理由の判定は、ここ1か所だけが持つ（フロントはGET /slotsの結果を表示するだけ）。
+このファイルは外部（DB・HTTP・設定）に依存しない純粋な関数だけにする。そのため、日時を引数で受け取る。
+時刻はすべて日本時間で扱う。店の営業日・期限が日本時間で決まっているため。
+"""
+
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+JST = ZoneInfo("Asia/Tokyo")
+
+# 枠の上限人数の初期値。管理画面で枠ごとに変更できる。
+DEFAULT_CAPACITY = 3
+# 受付開始は、シフト日の何日前からか。
+OPEN_DAYS_BEFORE = 7
+SLOT_KINDS = ("lunch", "dinner")
+
+# 利用できるメールアドレスの末尾。Googleアカウントのうち、個人の@gmail.comのみ使う（要件定義）。
+ALLOWED_EMAIL_SUFFIX = "@gmail.com"
+
+# 押せない理由。フロントの BlockReason と同じ文字列にそろえる。
+REASON_SUNDAY = "sunday"
+REASON_CLOSED_DAY = "closed_day"
+REASON_BEFORE_OPEN = "before_open"
+REASON_AFTER_DEADLINE = "after_deadline"
+REASON_FULL = "full"
+
+BLOCK_MESSAGES = {
+    REASON_SUNDAY: "日曜は休みです",
+    REASON_CLOSED_DAY: "営業しない日です",
+    REASON_BEFORE_OPEN: "まだ受付が始まっていません",
+    REASON_AFTER_DEADLINE: "提出期限を過ぎています",
+    REASON_FULL: "すでに枠が埋まっていました。別の日を選んでください",
+}
+
+
+# メールアドレスを、比較できる形（前後の空白を除き、小文字）にそろえる関数。
+# なぜそろえる: 大文字小文字や空白の違いで、同じ人が別人扱いになるのを防ぐため。
+# email: str 入力されたメールアドレス。
+# 戻り値: str そろえた後のメールアドレス。
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+# 利用できるメールアドレスか判定する関数。@gmail.com で終わり、@の前が空でないこと。
+# email: str そろえた後のメールアドレス。
+# 戻り値: bool 利用できるならTrue。
+def is_allowed_email(email: str) -> bool:
+    return email.endswith(ALLOWED_EMAIL_SUFFIX) and len(email) > len(ALLOWED_EMAIL_SUFFIX)
+
+
+# 現在の日本時間を返す関数。
+# 戻り値: datetime タイムゾーン付きの現在時刻。
+def now_jst() -> datetime:
+    return datetime.now(JST)
+
+
+# 枠のキーを作る関数。
+# slot_date: date シフトの日付。
+# slot_kind: str "lunch" か "dinner"。
+# 戻り値: str "2026-12-01-lunch" の形のキー。
+def build_slot_key(slot_date: date, slot_kind: str) -> str:
+    return f"{slot_date.isoformat()}-{slot_kind}"
+
+
+# 枠のキーを日付と種類に分解する関数。形式が正しくなければ ValueError。
+# slot_key: str "YYYY-MM-DD-lunch" の形のキー。
+# 戻り値: tuple[date, str] 日付と、枠の種類。
+def split_slot_key(slot_key: str) -> tuple[date, str]:
+    # ブロック: 長さと種類を確認する（"YYYY-MM-DD" の10文字 + "-" + 種類）
+    if len(slot_key) < 12 or slot_key[10] != "-":
+        raise ValueError(f"枠のキーの形式が正しくありません: {slot_key}")
+    slot_kind = slot_key[11:]
+    if slot_kind not in SLOT_KINDS:
+        raise ValueError(f"枠の種類が正しくありません: {slot_kind}")
+
+    # ブロック: 日付として正しいか確認する（2月30日などを弾く）
+    return date.fromisoformat(slot_key[:10]), slot_kind
+
+
+# 枠の提出期限を求める関数。ランチは前日24時（=当日0時）、ディナーは当日15時。
+# slot_key: str 枠のキー。
+# 戻り値: datetime 提出期限（日本時間）。
+def submission_deadline(slot_key: str) -> datetime:
+    slot_date, slot_kind = split_slot_key(slot_key)
+    if slot_kind == "lunch":
+        return datetime.combine(slot_date, time(0, 0), tzinfo=JST)
+    return datetime.combine(slot_date, time(15, 0), tzinfo=JST)
+
+
+# 枠の受付開始日時を求める関数。シフト日の1週間前の0時。
+# slot_key: str 枠のキー。
+# 戻り値: datetime 受付開始（日本時間）。
+def opening_time(slot_key: str) -> datetime:
+    slot_date, _ = split_slot_key(slot_key)
+    opening_date = slot_date - timedelta(days=OPEN_DAYS_BEFORE)
+    return datetime.combine(opening_date, time(0, 0), tzinfo=JST)
+
+
+# 提出期限を過ぎているか判定する関数。変更・キャンセルの可否に使う。
+# slot_key: str 枠のキー。
+# now: datetime 現在時刻。
+# 戻り値: bool 期限ちょうど以降ならTrue。
+def is_past_deadline(slot_key: str, now: datetime) -> bool:
+    return now >= submission_deadline(slot_key)
+
+
+# 枠が押せない理由を判定する関数。順番は、日曜→営業しない日→受付前→期限後→満員。
+# slot_key: str 枠のキー。
+# now: datetime 現在時刻。
+# closed_dates: set[str] 営業しない日（"YYYY-MM-DD"）の集合。
+# confirmed_count: int その枠の確定済み人数。
+# capacity: int その枠の上限人数。
+# 戻り値: str | None 押せない理由。押せるなら None。
+def get_block_reason(
+    slot_key: str,
+    now: datetime,
+    closed_dates: set[str],
+    confirmed_count: int,
+    capacity: int,
+) -> str | None:
+    slot_date, _ = split_slot_key(slot_key)
+
+    # ブロック: 日曜・営業しない日は常に押せない（日曜は設定不要で固定）
+    if slot_date.weekday() == 6:
+        return REASON_SUNDAY
+    if slot_date.isoformat() in closed_dates:
+        return REASON_CLOSED_DAY
+
+    # ブロック: 受付期間の外は押せない
+    if now < opening_time(slot_key):
+        return REASON_BEFORE_OPEN
+    if now >= submission_deadline(slot_key):
+        return REASON_AFTER_DEADLINE
+
+    # ブロック: 満員なら押せない
+    if confirmed_count >= capacity:
+        return REASON_FULL
+    return None
