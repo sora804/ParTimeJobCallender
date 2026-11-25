@@ -21,7 +21,7 @@ jobs:
     # なぜenvironment: 秘密情報をproduction環境に閉じ込め、必要なら承認者を付けられるため。
     environment: production
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 必要なSecrets(未設定): DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY
       # なぜSSH: 定期実行の常駐プロセスが要りサーバーレス不可のため、VMへ直接配置する想定(docs/backend/技術スタック.md)。
