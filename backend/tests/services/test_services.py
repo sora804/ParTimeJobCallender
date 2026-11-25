@@ -179,6 +179,13 @@ class TestUserService:
         user = user_repository.get_user(connection, "a@gmail.com")
         assert (user["name"], user["role"]) == ("A", "worker")
 
+    def test_初期登録は_SeedUserを渡すと_名前付きで登録される(self, connection):
+        user_service.seed_users(
+            connection, [user_service.SeedUser(email="new@gmail.com", name="新人", role="manager")]
+        )
+        user = user_repository.get_user(connection, "new@gmail.com")
+        assert (user["name"], user["role"]) == ("新人", "manager")
+
 
 class TestAuthService:
     def test_セッションを作ると_トークンで利用者を取り出せる(self, connection):

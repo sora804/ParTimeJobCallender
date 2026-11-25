@@ -1,0 +1,11 @@
+# Dependabot: GitHub ActionsのコミットSHA固定を、新しい版が出たらPRで更新する。
+# なぜ: SHA固定は安全だが版が自動で上がらず、修正版を取り込み損ねるのを防ぐため。
+# なぜ月次: ciの定期監査(月2回)と同程度で、個人開発のPR確認の負担を抑えるため。
+# なぜgithub-actionsのみ: 今回の対象はアクションの固定。pip(uv)/npmの更新は別途検討する。
+# PRは自動マージせず、差分を確認してから取り込む。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

@@ -1,4 +1,8 @@
 # CI: push / PR のたびに、バックエンドとフロントエンドを検査する。
+# uses: のアクションはコミットSHAで固定している(末尾コメントが版)。
+# なぜ: タグ(@v4等)は作者が付け替えられ、乗っ取られると悪意あるコードがCIで動く。
+#       特にpromoteは書き込み権限を持つため、中身が変わらないSHAで固定する。
+# 版の更新は .github/dependabot.yml によるPRで行う(放置すると修正版が入らない点に注意)。
 # なぜGitHub Actions: リポジトリがGitHubにあり、追加サービス不要で予算0円に合うため。
 name: CI
 
@@ -7,6 +11,11 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+  # なぜ月2回の定期実行(1日と15日): コードを変えなくても、依存ライブラリに新しい脆弱性が公開されることがあるため。
+  # 月2回にした理由: 公開前の個人開発で緊急性が低く、無料枠と通知の頻度を抑えるため。気づくまでの遅れを最大約2週間に抑えつつ、頻度は控えめにするため。本番運用を始めたら週次への短縮を検討する。
+  # 定期実行では依存監査(auditジョブ)だけを走らせ、他のジョブは無料枠節約のためスキップする。
+  schedule:
+    - cron: "0 0 1,15 * *"
 
 # 同じブランチで新しい実行が始まったら古い実行を止める。
 # なぜ: 無料枠の実行時間を節約し、古い結果で混乱しないようにするため。
@@ -21,15 +30,22 @@ permissions:
 jobs:
   backend:
     name: backend (lint + test)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    # なぜタイムアウト: ハングや暴走(悪用含む)で無料枠を使い切らないよう、通常より十分長い上限で打ち切るため。
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      # なぜpersist-credentials: false: トークンを.git/configに残さず、後続のnpm ci等のスクリプトから読まれる経路を断つため。
+      # このジョブはpushしないので、認証情報を残す必要がない。
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       # なぜuv: プロジェクトがuvで管理されており、uv.lockで依存を固定できるため。
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -51,46 +67,95 @@ jobs:
 
   frontend:
     name: frontend (lint + build)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    # なぜタイムアウト: ハングや暴走(悪用含む)で無料枠を使い切らないよう、通常より十分長い上限で打ち切るため。
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      # なぜpersist-credentials: false: トークンを.git/configに残さず、後続のnpm ci等のスクリプトから読まれる経路を断つため。
+      # このジョブはpushしないので、認証情報を残す必要がない。
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      # なぜ存在確認: frontend/はまだ未作成(Next.js導入前)で、無い間はスキップして緑にするため。
-      # package.jsonができた時点で自動的に検査が始まる。
-      - name: package.jsonの有無を確認
-        id: detect
-        working-directory: .
-        run: |
-          if [ -f frontend/package.json ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "frontend/package.json がないため、フロントのCIをスキップします"
-          fi
-
-      - uses: actions/setup-node@v4
-        if: steps.detect.outputs.exists == 'true'
+      # なぜ存在確認も--if-presentも置かない: frontend/はNext.jsで作成済みで、lint・test・buildも定義済みのため。
+      # package.jsonやスクリプトが消えたときは、スキップして緑にせず、失敗させて気づけるようにする(backendのテスト0件を許さない方針と同じ)。
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: 依存をインストール
-        if: steps.detect.outputs.exists == 'true'
         run: npm ci
 
       - name: Lint
-        if: steps.detect.outputs.exists == 'true'
-        run: npm run lint --if-present
+        run: npm run lint
 
       # なぜビルドの前: 受付ルールなどの純粋なロジックの壊れを、安い検査で先に見つけるため。
       - name: 単体テスト
-        if: steps.detect.outputs.exists == 'true'
-        run: npm test --if-present
+        run: npm test
 
       - name: ビルド
-        if: steps.detect.outputs.exists == 'true'
-        run: npm run build --if-present
+        run: npm run build
+
+  # なぜ別ジョブ: lint/テストの成否と切り離し、脆弱性の指摘だけを独立して見られるようにするため。
+  # なぜ--frozen/npm ciと同じロックファイルを対象にする: 実際にインストールされる版をそのまま検査するため。
+  audit:
+    name: audit (dependency vulnerabilities)
+    runs-on: ubuntu-latest
+    # なぜタイムアウト: ハングや暴走(悪用含む)で無料枠を使い切らないよう、通常より十分長い上限で打ち切るため。
+    timeout-minutes: 10
+    steps:
+      # なぜpersist-credentials: false: トークンを.git/configに残さず、後続のnpm ci等のスクリプトから読まれる経路を断つため。
+      # このジョブはpushしないので、認証情報を残す必要がない。
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+
+      # uv.lockの固定版を書き出し、pip-auditで既知の脆弱性と照合する。
+      # --no-deps/--disable-pip: 依存解決はuv.lock済みなので、pip-audit側で再解決させない(版のずれ防止)。
+      - name: backend 依存監査 (pip-audit)
+        working-directory: backend
+        run: |
+          uv export --frozen --no-hashes --no-emit-project > "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      # high以上だけ失敗させる。なぜ: low/moderateまで止めると、修正版が無いものでCIが常時赤になり形骸化するため。
+      - name: frontend 依存監査 (npm audit)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+  # developでCIが全部成功したら、同じコミットをmainへ進める(fast-forwardのみ)。
+  # なぜneeds: lint・テスト・脆弱性監査のどれかが落ちたコミットをmainへ入れないため。
+  # なぜpushイベントのdevelopに限定: PR(外部のコードを含み得る)や定期実行から書き込み権限のジョブを動かさないため。
+  promote:
+    name: promote (develop -> main)
+    needs: [backend, frontend, audit]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # なぜこのジョブだけwrite: 書き込み権限を必要最小の範囲(このジョブ)に閉じ込めるため。
+    permissions:
+      contents: write
+    steps:
+      # このジョブはpushするため、認証情報を残す(既定)。ビルドや依存インストールは行わない。
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      # なぜgithub.shaを指定: CI実行中にdevelopへ新しいコミットが入っても、検査済みのコミットだけをmainへ送るため。
+      # なぜ--forceを付けない: mainがdevelopの祖先でない(mainに別の変更がある)ときは、
+      # 履歴を書き換えず失敗させて人が気づけるようにするため。
+      - name: mainへfast-forwardでpush
+        run: git push origin "${{ github.sha }}:refs/heads/main"

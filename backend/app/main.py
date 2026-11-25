@@ -14,15 +14,16 @@ from app.config import Settings, load_settings
 from app.infrastructure.database import connect, init_db
 from app.infrastructure.google_id_token import GoogleVerifier, verify_google_id_token
 from app.services import user_service
+from app.services.user_service import SeedUser
 
 # 開発用に登録する利用者。フロントの開発用ログイン（frontend/app/login/page.tsx）と同じ顔ぶれ。
 DEV_SEED_USERS = [
-    ("tanaka.taro@gmail.com", "田中 太郎", "worker"),
-    ("tencho.hanako@gmail.com", "店長 花子", "manager"),
-    ("sato.jiro@gmail.com", "佐藤 次郎", "worker"),
-    ("suzuki.misaki@gmail.com", "鈴木 美咲", "worker"),
-    ("takahashi.ken@gmail.com", "高橋 健", "worker"),
-    ("ito.sakura@gmail.com", "伊藤 さくら", "worker"),
+    SeedUser("tanaka.taro@gmail.com", "田中 太郎", "worker"),
+    SeedUser("tencho.hanako@gmail.com", "店長 花子", "manager"),
+    SeedUser("sato.jiro@gmail.com", "佐藤 次郎", "worker"),
+    SeedUser("suzuki.misaki@gmail.com", "鈴木 美咲", "worker"),
+    SeedUser("takahashi.ken@gmail.com", "高橋 健", "worker"),
+    SeedUser("ito.sakura@gmail.com", "伊藤 さくら", "worker"),
 ]
 
 
@@ -30,11 +31,11 @@ DEV_SEED_USERS = [
 # settings: Settings 設定（最初の管理者のメール、開発用データの有無）。
 def seed_initial_users(settings: Settings) -> None:
     # ブロック: 登録する利用者の一覧を作る
-    users_to_seed: list[tuple[str, str, str]] = []
+    users_to_seed: list[SeedUser] = []
     if settings.seed_dev_data:
         users_to_seed.extend(DEV_SEED_USERS)
     if settings.initial_admin_email:
-        users_to_seed.append((settings.initial_admin_email, "管理人", "manager"))
+        users_to_seed.append(SeedUser(settings.initial_admin_email, "管理人", "manager"))
 
     # ブロック: まだいない人だけ追加する
     connection = connect(settings.db_path)

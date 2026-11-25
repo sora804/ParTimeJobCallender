@@ -1,6 +1,6 @@
 """【サービス層】許可リスト（利用者）の業務処理。"""
 
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.domain.errors import DomainError
 from app.domain.rules import is_allowed_email, normalize_email
@@ -50,11 +50,24 @@ def remove_user(connection: Connection, manager_email: str, target_email: str) -
         raise DomainError(404, "user_not_found", "利用者が見つかりません")
 
 
+# 起動時に登録する利用者1人分。
+# なぜ NamedTuple: tuple[str, str, str] だと並び順が型から読めない。名前を付けつつ、
+# 普通のタプルと同じく展開できるので、既存の呼び出し（タプルを渡すテスト）も壊れない。
+# email: str ログインに使うメール。
+# name: str 表示名。
+# role: str "worker" か "manager"。
+class SeedUser(NamedTuple):
+    email: str
+    name: str
+    role: str
+
+
 # 起動時に、最初の利用者を登録する関数。すでにいる人は変更しない。
 # なぜ必要: 許可リストが空だと、誰もログインできず、管理画面で最初の1人も登録できないため。
 # connection: Connection DB接続。
-# users_to_seed: list[tuple[str, str, str]] 登録する (メール, 名前, ロール) の一覧。
-def seed_users(connection: Connection, users_to_seed: list[tuple[str, str, str]]) -> None:
+# users_to_seed: list[SeedUser] 登録する利用者の一覧。
+def seed_users(connection: Connection, users_to_seed: list[SeedUser]) -> None:
+    # ブロック: 展開して登録する（NamedTuple も素のタプルも同じ順で展開できる）
     for email, name, role in users_to_seed:
         if user_repository.get_user(connection, email) is None:
             user_repository.insert_user(connection, email, name, role)
