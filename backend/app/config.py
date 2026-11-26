@@ -14,6 +14,7 @@ def _read_bool(name: str, default: bool) -> bool:
     default: bool 未設定のときの値。
     戻り値: bool "1" "true" "yes" "on"（大文字小文字は区別しない）ならTrue。
     """
+
     raw_value = os.environ.get(name)
     if raw_value is None:
         return default
@@ -44,6 +45,7 @@ def load_settings() -> Settings:
     """環境変数から設定を作る関数。
     戻り値: Settings 環境変数（SHIFT_ で始まる名前）を反映した設定。
     """
+
     return Settings(
         db_path=os.environ.get("SHIFT_DB_PATH", "data/shift.db"),
         session_ttl_days=int(os.environ.get("SHIFT_SESSION_TTL_DAYS", "14")),

@@ -35,6 +35,7 @@ def make_settings(tmp_path: Path) -> Settings:
     tmp_path: Path テストごとの一時ディレクトリ。
     戻り値: Settings テスト用の設定。
     """
+
     return Settings(
         db_path=str(tmp_path / "test.db"),
         # httpxのテストクライアントはhttpなので、Secureを付けるとCookieが送られない
@@ -74,6 +75,7 @@ def login_client(app, email: str) -> TestClient:
     email: str ログインする利用者のメール。
     戻り値: TestClient Cookieにセッションが入ったクライアント（利用者ごとに別のクライアント）。
     """
+
     test_client = TestClient(app)
     response = test_client.post("/auth/dev-login", json={"email": email})
     assert response.status_code == 200, response.text
@@ -103,4 +105,5 @@ def shift_body(slot_key: str, start_time: str = "11:00", end_time: str = "15:00"
     slot_key: str 枠のキー。
     戻り値: dict 提出のリクエスト本文。
     """
+
     return {"slot_key": slot_key, "start_time": start_time, "end_time": end_time, "note": note}

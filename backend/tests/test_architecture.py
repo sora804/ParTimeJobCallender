@@ -57,6 +57,7 @@ def collect_imported_modules(path: Path) -> list[str]:
     path: Path 調べるPythonファイル。
     戻り値: list[str] "app.api.schemas" や "fastapi" のようなモジュール名。
     """
+
     tree = ast.parse(path.read_text(encoding="utf-8"))
     modules: list[str] = []
     for node in ast.walk(tree):
@@ -75,6 +76,7 @@ def matches(module: str, forbidden: str) -> bool:
     forbidden: str 禁止された名前（"app.api" など）。
     戻り値: bool 当たればTrue。
     """
+
     return module == forbidden or module.startswith(forbidden + ".")
 
 
@@ -83,20 +85,25 @@ def layer_files(layer: str) -> list[Path]:
     layer: str 層のディレクトリ名。
     戻り値: list[Path] その層のファイル（__init__.py を除く）。
     """
+
     return sorted(path for path in (APP_DIR / layer).rglob("*.py") if path.name != "__init__.py")
 
 
 CASES = [(layer, path) for layer in FORBIDDEN_IMPORTS for path in layer_files(layer)]
 
 
-def test_層のファイルが見つかる():
+def test_layer_files_are_found():
+    """層のファイルが見つかる。"""
+
     # ファイルが1つも見つからない（ディレクトリ名の変更など）と、下のテストが何も検査せず通ってしまうため
     for layer in FORBIDDEN_IMPORTS:
         assert layer_files(layer), f"{layer} 層のファイルが見つかりません"
 
 
 @pytest.mark.parametrize(("layer", "path"), CASES, ids=[f"{layer}/{path.name}" for layer, path in CASES])
-def test_層の決まりを破るimportがない(layer: str, path: Path):
+def test_no_import_breaks_layer_rules(layer: str, path: Path):
+    """層の決まりを破るimportがない。"""
+
     imported = collect_imported_modules(path)
     violations = [
         f"{path.relative_to(APP_DIR)} が {module} をimportしています: {reason}"
@@ -107,7 +114,9 @@ def test_層の決まりを破るimportがない(layer: str, path: Path):
     assert violations == []
 
 
-def test_全モジュールが決まった層のどれかに置かれている():
+def test_every_module_belongs_to_a_layer():
+    """全モジュールが決まった層のどれかに置かれている。"""
+
     # app直下に置いてよいのは、組み立て(main)と設定(config)だけ。他は層のディレクトリに置く
     top_level = {path.name for path in APP_DIR.glob("*.py")}
     assert top_level <= {"__init__.py", "main.py", "config.py"}
@@ -115,7 +124,9 @@ def test_全モジュールが決まった層のどれかに置かれている()
     assert layers == set(FORBIDDEN_IMPORTS)
 
 
-def test_検査の仕組み自体が_違反を見つけられる(tmp_path: Path):
+def test_checker_detects_violation(tmp_path: Path):
+    """検査の仕組み自体が、違反を見つけられる。"""
+
     # 検査が常に空振りしていないことの確認（違反のあるファイルで、実際に検出される）
     bad_file = tmp_path / "bad.py"
     bad_file.write_text("from app.repositories import shifts\nimport sqlite3\n", encoding="utf-8")

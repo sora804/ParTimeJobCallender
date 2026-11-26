@@ -36,6 +36,7 @@ def valid_claims(**overrides: Any) -> dict[str, Any]:
     overrides: 上書きする項目。
     戻り値: dict 検証を通ったIDトークンの中身。
     """
+
     claims = {
         "iss": "https://accounts.google.com",
         "email": WORKER,
@@ -47,33 +48,45 @@ def valid_claims(**overrides: Any) -> dict[str, Any]:
 
 
 class TestDevLogin:
-    def test_許可リストにいるメールでログインでき_Cookieが入る(self, client):
+    def test_listed_email_can_log_in_and_gets_cookie(self, client):
+        """許可リストにいるメールでログインでき、Cookieが入る。"""
+
         response = client.post("/auth/dev-login", json={"email": WORKER})
         assert response.status_code == 200
         assert response.json() == {"email": WORKER, "name": "田中 太郎", "role": "worker", "active": True}
         assert SESSION_COOKIE_NAME in response.cookies
 
-    def test_Cookieは_HttpOnlyとSameSiteLaxが付く(self, client):
+    def test_cookie_has_httponly_and_samesite_lax(self, client):
+        """Cookieは、HttpOnlyとSameSiteLaxが付く。"""
+
         response = client.post("/auth/dev-login", json={"email": WORKER})
         set_cookie = response.headers["set-cookie"].lower()
         assert "httponly" in set_cookie
         assert "samesite=lax" in set_cookie
 
-    def test_メールは大文字小文字を区別しない(self, client):
+    def test_email_is_case_insensitive(self, client):
+        """メールは大文字小文字を区別しない。"""
+
         response = client.post("/auth/dev-login", json={"email": "  TANAKA.Taro@Gmail.com "})
         assert response.status_code == 200
 
-    def test_許可リスト外は拒否する(self, client):
+    def test_unlisted_email_is_rejected(self, client):
+        """許可リスト外は拒否する。"""
+
         response = client.post("/auth/dev-login", json={"email": "stranger@gmail.com"})
         assert response.status_code == 403
         assert response.json() == DENIED_BODY
 
-    def test_設定で無効なら存在しないものとして扱う(self, settings):
+    def test_disabled_by_config_is_404(self, settings):
+        """設定で無効なら存在しないものとして扱う。"""
+
         disabled = Settings(**{**settings.__dict__, "dev_login_enabled": False})
         with TestClient(create_app(disabled)) as client:
             assert client.post("/auth/dev-login", json={"email": WORKER}).status_code == 404
 
-    def test_トークンはDBにハッシュで保存し_そのまま保存しない(self, client, settings):
+    def test_token_is_stored_as_hash_only(self, client, settings):
+        """トークンはDBにハッシュで保存し、そのまま保存しない。"""
+
         token = client.post("/auth/dev-login", json={"email": WORKER}).cookies[SESSION_COOKIE_NAME]
         connection = connect(settings.db_path)
         stored = [row["token_hash"] for row in connection.execute("SELECT token_hash FROM sessions")]
@@ -83,50 +96,68 @@ class TestDevLogin:
 
 
 class TestSession:
-    def test_未ログインは401(self, client):
+    def test_not_logged_in_is_401(self, client):
+        """未ログインは401。"""
+
         response = client.get("/auth/me")
         assert response.status_code == 401
         assert response.json()["code"] == "not_logged_in"
 
-    def test_ログイン中は自分の情報を返す(self, worker):
+    def test_logged_in_returns_own_info(self, worker):
+        """ログイン中は自分の情報を返す。"""
+
         response = worker.get("/auth/me")
         assert response.status_code == 200
         assert response.json()["email"] == WORKER
 
-    def test_でたらめなトークンは401(self, client):
+    def test_random_token_is_401(self, client):
+        """でたらめなトークンは401。"""
+
         client.cookies.set(SESSION_COOKIE_NAME, "not-a-real-token")
         assert client.get("/auth/me").status_code == 401
 
-    def test_ログアウトするとサーバー側のセッションも消え_同じトークンは使えない(self, worker):
+    def test_logout_deletes_server_session(self, worker):
+        """ログアウトするとサーバー側のセッションも消え、同じトークンは使えない。"""
+
         token = worker.cookies[SESSION_COOKIE_NAME]
         assert worker.post("/auth/logout").status_code == 204
 
         worker.cookies.set(SESSION_COOKIE_NAME, token)
         assert worker.get("/auth/me").status_code == 401
 
-    def test_有効期限を過ぎると401(self, worker, clock):
+    def test_expired_session_is_401(self, worker, clock):
+        """有効期限を過ぎると401。"""
+
         clock.now = clock.now + timedelta(days=14, seconds=1)
         response = worker.get("/auth/me")
         assert response.status_code == 401
         assert response.json()["code"] == "session_expired"
 
-    def test_有効期限の手前ならまだ使える(self, worker, clock):
+    def test_session_usable_just_before_expiry(self, worker, clock):
+        """有効期限の手前ならまだ使える。"""
+
         clock.now = clock.now + timedelta(days=13, hours=23)
         assert worker.get("/auth/me").status_code == 200
 
-    def test_許可リストから外されると_ログイン済みでも次のリクエストから拒否する(self, app, worker, manager):
+    def test_removed_user_is_rejected_on_next_request(self, app, worker, manager):
+        """許可リストから外されると、ログイン済みでも次のリクエストから拒否する。"""
+
         assert worker.get("/auth/me").status_code == 200
         assert manager.delete(f"/admin/users/{WORKER}").status_code == 204
         assert worker.get("/auth/me").status_code == 401
 
-    def test_ロールの変更は次のリクエストから反映される(self, app, worker, settings):
+    def test_role_change_applies_on_next_request(self, app, worker, settings):
+        """ロールの変更は次のリクエストから反映される。"""
+
         assert worker.get("/admin/users").status_code == 403
         connection = connect(settings.db_path)
         connection.execute("UPDATE users SET role = 'manager' WHERE email = ?", (WORKER,))
         connection.close()
         assert worker.get("/admin/users").status_code == 200
 
-    def test_無効化された利用者は403(self, app, worker, settings):
+    def test_inactive_user_is_403(self, app, worker, settings):
+        """無効化された利用者は403。"""
+
         connection = connect(settings.db_path)
         connection.execute("UPDATE users SET active = 0 WHERE email = ?", (WORKER,))
         connection.close()
@@ -136,7 +167,9 @@ class TestSession:
 
 
 class TestGoogleLogin:
-    def test_正しいトークンでログインでき_subが紐付く(self, settings):
+    def test_valid_token_logs_in_and_links_sub(self, settings):
+        """正しいトークンでログインでき、subが紐付く。"""
+
         with google_client(settings, valid_claims()) as client:
             response = client.post("/auth/google", json={"id_token": "dummy"})
             assert response.status_code == 200
@@ -148,7 +181,9 @@ class TestGoogleLogin:
         connection.close()
         assert row["google_sub"] == "google-sub-1"
 
-    def test_メールが大文字でも小文字にそろえて照合する(self, settings):
+    def test_uppercase_email_is_normalized(self, settings):
+        """メールが大文字でも小文字にそろえて照合する。"""
+
         with google_client(settings, valid_claims(email="Tanaka.Taro@GMAIL.com")) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 200
 
@@ -164,43 +199,57 @@ class TestGoogleLogin:
             ("emailなし", {k: v for k, v in valid_claims().items() if k != "email"}),
         ],
     )
-    def test_拒否はすべて同じ応答で_理由を返さない(self, settings, label, claims):
+    def test_all_rejections_return_same_response(self, settings, label, claims):
+        """拒否はすべて同じ応答で、理由を返さない。"""
+
         with google_client(settings, claims) as client:
             response = client.post("/auth/google", json={"id_token": "dummy"})
             assert response.status_code == 403, label
             assert response.json() == DENIED_BODY, label
             assert SESSION_COOKIE_NAME not in response.cookies, label
 
-    def test_検証関数が例外を投げたら拒否する(self, settings):
+    def test_verifier_exception_is_rejected(self, settings):
+        """検証関数が例外を投げたら拒否する。"""
+
         with google_client(settings, ValueError("署名が不正")) as client:
             response = client.post("/auth/google", json={"id_token": "dummy"})
             assert response.status_code == 403
             assert response.json() == DENIED_BODY
 
-    def test_紐付け済みのsubと違うsubは拒否する(self, settings):
+    def test_different_sub_is_rejected(self, settings):
+        """紐付け済みのsubと違うsubは拒否する。"""
+
         with google_client(settings, valid_claims(sub="google-sub-1")) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 200
         with google_client(settings, valid_claims(sub="another-sub")) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 403
 
-    def test_同じsubなら何度でもログインできる(self, settings):
+    def test_same_sub_can_log_in_repeatedly(self, settings):
+        """同じsubなら何度でもログインできる。"""
+
         with google_client(settings, valid_claims()) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 200
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 200
 
-    def test_無効化された利用者は拒否する(self, settings):
+    def test_inactive_user_is_rejected(self, settings):
+        """無効化された利用者は拒否する。"""
+
         with google_client(settings, valid_claims()) as client:
             connection = connect(settings.db_path)
             connection.execute("UPDATE users SET active = 0 WHERE email = ?", (WORKER,))
             connection.close()
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 403
 
-    def test_クライアントID未設定ならGoogleログインは使えない(self, settings):
+    def test_google_login_unavailable_without_client_id(self, settings):
+        """クライアントID未設定ならGoogleログインは使えない。"""
+
         unset = Settings(**{**settings.__dict__, "google_client_id": ""})
         with google_client(unset, valid_claims()) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 403
 
-    def test_検証関数にはクライアントIDが渡される(self, settings):
+    def test_verifier_receives_client_id(self, settings):
+        """検証関数にはクライアントIDが渡される。"""
+
         received: dict[str, str] = {}
 
         def verifier(token: str, client_id: str) -> dict[str, Any]:
@@ -213,7 +262,9 @@ class TestGoogleLogin:
 
 
 class TestPermissions:
-    def test_バイトは管理APIを使えない(self, worker):
+    def test_worker_cannot_use_admin_api(self, worker):
+        """バイトは管理APIを使えない。"""
+
         for method, path in [
             ("get", "/admin/users"),
             ("get", "/admin/shifts"),
@@ -224,13 +275,19 @@ class TestPermissions:
             assert response.status_code == 403, path
             assert response.json()["code"] == "forbidden", path
 
-    def test_未ログインは管理APIも401(self, client):
+    def test_not_logged_in_admin_api_is_401(self, client):
+        """未ログインは管理APIも401。"""
+
         assert client.get("/admin/users").status_code == 401
 
-    def test_店長は管理APIを使える(self, manager):
+    def test_manager_can_use_admin_api(self, manager):
+        """店長は管理APIを使える。"""
+
         assert manager.get("/admin/users").status_code == 200
 
-    def test_利用者ごとにCookieが別で_混ざらない(self, app):
+    def test_cookies_are_separate_per_user(self, app):
+        """利用者ごとにCookieが別で、混ざらない。"""
+
         with login_client(app, WORKER) as a, login_client(app, MANAGER) as b:
             assert a.get("/auth/me").json()["email"] == WORKER
             assert b.get("/auth/me").json()["email"] == MANAGER

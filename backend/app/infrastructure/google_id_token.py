@@ -20,5 +20,6 @@ def verify_google_id_token(token: str, client_id: str) -> dict[str, Any]:
     client_id: str 自アプリのGoogleクライアントID。aud がこれと一致しなければ失敗する。
     戻り値: dict[str, Any] 検証を通ったトークンの中身。失敗時は例外。
     """
+
     claims = google_id_token.verify_oauth2_token(token, google_requests.Request(), client_id)
     return dict(claims)

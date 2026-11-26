@@ -29,6 +29,7 @@ def get_capacity(connection: Connection, slot_key: str) -> int:
     slot_key: str 枠のキー。
     戻り値: int 上限人数。
     """
+
     overrides = capacity_repository.get_capacity_overrides(connection, [slot_key])
     return overrides.get(slot_key, DEFAULT_MAX_SLOT_STAFF)
 
@@ -38,6 +39,7 @@ def get_closed_dates(connection: Connection) -> set[str]:
     connection: Connection DB接続。
     戻り値: set[str] "YYYY-MM-DD" の集合。
     """
+
     return {closed_day["date"] for closed_day in closed_day_repository.list_closed_days(connection)}
 
 
@@ -48,6 +50,7 @@ def find_open_slot_keys(connection: Connection, now: datetime, limit: int) -> li
     limit: int 最大何件探すか。
     戻り値: list[str] 空きのある枠のキー。
     """
+
     # ブロック: 受付開始の範囲（今日から7日先まで）を、日付順・ランチ→ディナーの順に調べる
     closed_dates = get_closed_dates(connection)
     found: list[str] = []
@@ -77,6 +80,7 @@ def list_month_slots(connection: Connection, now: datetime, month: str) -> list[
     month: str "YYYY-MM" 形式の月。
     戻り値: list[dict] その月の全日 × ランチ・ディナーの枠。
     """
+
     # ブロック: 月の範囲と、その月のシフト・営業しない日・上限の変更をまとめて取得する（枠ごとにDBへ行かない）
     year, month_number = int(month[:4]), int(month[5:])
     last_day = calendar.monthrange(year, month_number)[1]
@@ -98,7 +102,7 @@ def list_month_slots(connection: Connection, now: datetime, month: str) -> list[
     # ブロック: 枠ごとに、上限・確定人数・押せない理由を組み立てる
     slots: list[dict[str, Any]] = []
     for slot_key in all_slot_keys:
-        slot_date, slot_kind = split_slot_key(SlotKey(slot_key))
+        slot_date, slot_kind = split_slot_key(slot_key)
         confirmed_count = confirmed_counts.get(slot_key, 0)
         capacity = capacity_overrides.get(slot_key, DEFAULT_MAX_SLOT_STAFF)
         slots.append(
@@ -122,6 +126,7 @@ def set_slot_capacity(connection: Connection, slot_key: str, capacity: int) -> i
     capacity: int 新しい上限人数。
     戻り値: int 変更後の上限人数。
     """
+
     # ブロック: 枠のキーの形式を確認する（URLのパラメータは自動では検証されないため）
     try:
         split_slot_key(SlotKey(slot_key))

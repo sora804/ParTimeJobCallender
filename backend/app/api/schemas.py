@@ -19,6 +19,7 @@ def _validate_time(value: str) -> str:
     value: str 検証する文字列。
     戻り値: str 正しければそのまま返す。誤っていれば ValueError。
     """
+
     if not _TIME_PATTERN.match(value):
         raise ValueError('時刻は "HH:MM" の形式で入力してください')
     return value
@@ -29,6 +30,7 @@ def _validate_slot_key(value: str) -> str:
     value: str 検証する文字列。
     戻り値: str 正しければそのまま返す。誤っていれば ValueError。
     """
+
     split_slot_key(SlotKey(value))
     return value
 

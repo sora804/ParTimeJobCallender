@@ -22,6 +22,7 @@ def get_settings(request: Request) -> Settings:
     request: Request 今のリクエスト。
     戻り値: Settings アプリの設定。
     """
+
     return request.app.state.settings
 
 
@@ -31,6 +32,7 @@ def get_connection(request: Request) -> Iterator[Connection]:
     戻り値: Iterator[Connection]　db接続のinfo
     使い終わると閉じられる接続。
     """
+
     connection = connect(request.app.state.settings.db_path)
     try:
         yield connection
@@ -42,6 +44,7 @@ def get_now() -> datetime:
     """現在時刻（日本時間）を返す関数。テストでは固定の時刻に差し替える。
     戻り値: datetime 現在時刻。
     """
+
     return now_jst()
 
 
@@ -56,6 +59,7 @@ def current_user(
     now: datetime 現在時刻。
     戻り値: dict ログイン中の利用者。未ログイン・期限切れ・無効化済みなら DomainError。
     """
+
     return auth_service.authenticate_session(connection, request.cookies.get(SESSION_COOKIE_NAME), now)
 
 
@@ -64,4 +68,5 @@ def require_manager(user: dict[str, Any] = Depends(current_user)) -> dict[str, A
     user: dict ログイン中の利用者。
     戻り値: dict 店長・管理人の利用者。それ以外は DomainError(403)。
     """
+
     return auth_service.ensure_manager(user)

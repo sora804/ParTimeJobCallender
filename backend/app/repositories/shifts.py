@@ -15,6 +15,7 @@ def get_shift(connection: Connection, shift_id: int) -> Row | None:
     shift_id: int シフトのID。
     戻り値: dict | None シフト（利用者名つき）。無ければ None。
     """
+
     row = connection.execute(
         f"SELECT {_SHIFT_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email WHERE shifts.id = ?",
         (shift_id,),
@@ -28,6 +29,7 @@ def list_shifts_by_user(connection: Connection, email: str) -> list[Row]:
     email: str 利用者のメール。
     戻り値: list[dict] その人のシフト一覧。
     """
+
     rows = connection.execute(
         f"""
         SELECT {_SHIFT_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
@@ -46,6 +48,7 @@ def list_shifts_in_range(connection: Connection, start_date: str, end_date_exclu
     end_date_exclusive: str 範囲の終了日（含まない）"YYYY-MM-DD"。
     戻り値: list[dict] 範囲内のシフト（押下時刻の順）。
     """
+
     rows = connection.execute(
         f"""
         SELECT {_SHIFT_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
@@ -62,6 +65,7 @@ def list_all_shifts(connection: Connection) -> list[Row]:
     connection: Connection DB接続。
     戻り値: list[dict] 全シフト。
     """
+
     rows = connection.execute(
         f"""
         SELECT {_SHIFT_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
@@ -77,6 +81,7 @@ def count_shifts_in_slot(connection: Connection, slot_key: str) -> int:
     slot_key: str 枠のキー。
     戻り値: int 確定済み人数。
     """
+
     row = connection.execute("SELECT COUNT(*) AS total FROM shifts WHERE slot_key = ?", (slot_key,)).fetchone()
     return int(row["total"])
 
@@ -88,6 +93,7 @@ def has_shift(connection: Connection, email: str, slot_key: str) -> bool:
     slot_key: str 枠のキー。
     戻り値: bool 提出済みならTrue。
     """
+
     row = connection.execute("SELECT 1 FROM shifts WHERE user_email = ? AND slot_key = ?", (email, slot_key)).fetchone()
     return row is not None
 
@@ -111,6 +117,7 @@ def insert_shift(
     submitted_at_ms: int 押下時刻（ミリ秒）。
     戻り値: int 追加したシフトのID。
     """
+
     cursor = connection.execute(
         """
         INSERT INTO shifts (user_email, slot_key, start_time, end_time, note, submitted_at_ms)
@@ -129,6 +136,7 @@ def update_shift(connection: Connection, shift_id: int, start_time: str, end_tim
     end_time: str 終了 "HH:MM"。
     note: str 備考。
     """
+
     connection.execute(
         "UPDATE shifts SET start_time = ?, end_time = ?, note = ? WHERE id = ?",
         (start_time, end_time, note, shift_id),
@@ -140,4 +148,5 @@ def delete_shift(connection: Connection, shift_id: int) -> None:
     connection: Connection DB接続。
     shift_id: int シフトのID。
     """
+
     connection.execute("DELETE FROM shifts WHERE id = ?", (shift_id,))

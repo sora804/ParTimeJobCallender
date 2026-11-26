@@ -31,6 +31,7 @@ def seed_initial_users(settings: Settings) -> None:
     """起動時に、最初の利用者を登録する関数。すでにいる人は変更しない。
     settings: Settings 設定（最初の管理者のメール、開発用データの有無）。
     """
+
     # ブロック: 登録する利用者の一覧を作る
     users_to_seed: list[SeedUser] = []
     if settings.seed_dev_data:
@@ -55,6 +56,7 @@ def create_app(
     google_verifier: GoogleVerifier | None IDトークンの検証関数。省略すると本物のGoogle検証を使う。
     戻り値: FastAPI 組み立てたアプリ。
     """
+
     # ブロック: 設定を決めてDBを用意する
     settings = settings or load_settings()
     init_db(settings.db_path)
@@ -76,6 +78,7 @@ def __getattr__(name: str) -> FastAPI:
     """uvicorn から使うアプリの実体は、最初にアクセスされたときに作る。
     なぜ遅延: importしただけでDBファイルが作られるのを避け、テストが設定を差し替えやすくするため。
     """
+
     if name == "app":
         application = create_app()
         globals()["app"] = application

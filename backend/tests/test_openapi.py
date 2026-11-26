@@ -16,6 +16,7 @@ def collect_descriptions(app: FastAPI) -> dict[str, str]:
     app: FastAPI 対象のアプリ。
     戻り値: dict[str, str] "メソッド パス" をキーにした説明。説明がなければ空文字。
     """
+
     return {
         f"{method.upper()} {path}": operation.get("description", "")
         for path, operations in app.openapi()["paths"].items()
@@ -23,14 +24,18 @@ def collect_descriptions(app: FastAPI) -> dict[str, str]:
     }
 
 
-def test_OpenAPIに内部向けの説明が載らない(app):
+def test_openapi_excludes_internal_notes(app):
+    """OpenAPIに内部向けの説明が載らない。"""
+
     descriptions = collect_descriptions(app)
     assert descriptions
     leaked = [name for name, text in descriptions.items() if INTERNAL_LINE.search(text) or "\f" in text]
     assert leaked == []
 
 
-def test_OpenAPIに利用者向けの説明は残る(app):
+def test_openapi_keeps_user_facing_descriptions(app):
+    """OpenAPIに利用者向けの説明は残る。"""
+
     descriptions = collect_descriptions(app)
     assert "開発用ログイン" in descriptions["POST /auth/dev-login"]
     assert "slot_full" in descriptions["POST /shifts"]

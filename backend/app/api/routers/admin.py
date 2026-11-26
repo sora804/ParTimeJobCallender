@@ -38,6 +38,7 @@ def update_slot_capacity(
     body: CapacityUpdate 新しい上限人数。
     戻り値: dict 枠のキーと、変更後の上限人数。
     """
+
     capacity = slot_service.set_slot_capacity(connection, slot_key, body.capacity)
     return {"slot_key": slot_key, "capacity": capacity}
 
@@ -48,6 +49,7 @@ def list_all_shifts(connection: Connection = Depends(get_connection)) -> list[di
     \f
     戻り値: list[ShiftOut] 枠の順のシフト。
     """
+
     return shift_service.list_all_shifts(connection)
 
 
@@ -62,6 +64,7 @@ def cancel_shift(
     shift_id: int シフトのID。
     戻り値: なし（204）。
     """
+
     shift_service.cancel_shift_as_admin(connection, now, shift_id)
     return Response(status_code=204)
 
@@ -77,6 +80,7 @@ def add_shift(
     body: AdminShiftCreate 誰の・どの枠の・どの時間のシフトか。
     戻り値: ShiftOut 追加したシフト（201）。
     """
+
     return shift_service.add_shift_as_admin(
         connection, now, body.user_email, body.slot_key, body.start_time, body.end_time, body.note
     )
@@ -88,6 +92,7 @@ def list_users(connection: Connection = Depends(get_connection)) -> list[dict[st
     \f
     戻り値: list[UserOut] メールアドレス順の利用者。
     """
+
     return user_service.list_users(connection)
 
 
@@ -98,6 +103,7 @@ def add_user(body: UserCreate, connection: Connection = Depends(get_connection))
     body: UserCreate メール・名前・ロール。
     戻り値: UserOut 追加した利用者（201）。
     """
+
     return user_service.add_user(connection, body.email, body.name, body.role)
 
 
@@ -112,6 +118,7 @@ def remove_user(
     email: str 削除するメールアドレス。
     戻り値: なし（204）。
     """
+
     user_service.remove_user(connection, manager["email"], email)
     return Response(status_code=204)
 
@@ -122,6 +129,7 @@ def list_closed_days(connection: Connection = Depends(get_connection)) -> list[d
     \f
     戻り値: list[ClosedDayOut] 日付順。
     """
+
     return closed_day_service.list_closed_days(connection)
 
 
@@ -132,6 +140,7 @@ def add_closed_day(body: ClosedDayIn, connection: Connection = Depends(get_conne
     body: ClosedDayIn 日付と理由。
     戻り値: ClosedDayOut 追加した日（201）。
     """
+
     return closed_day_service.add_closed_day(connection, body.date, body.reason)
 
 
@@ -142,5 +151,6 @@ def remove_closed_day(closed_date: str, connection: Connection = Depends(get_con
     closed_date: str "YYYY-MM-DD"。
     戻り値: なし（204）。
     """
+
     closed_day_service.remove_closed_day(connection, closed_date)
     return Response(status_code=204)

@@ -29,6 +29,7 @@ def hash_token(token: str) -> str:
     token: str セッションのトークン。
     戻り値: str SHA-256の16進文字列。
     """
+
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
@@ -38,6 +39,7 @@ def login_denied(reason: str, email: str | None = None) -> DomainError:
     email: str | None 試行されたメール（分かれば）。
     戻り値: DomainError 403の例外。raise して使う。
     """
+
     logger.warning("ログイン拒否: reason=%s email=%s", reason, email)
     return DomainError(403, "login_denied", "利用できません")
 
@@ -50,6 +52,7 @@ def create_session(connection: Connection, email: str, now: datetime, ttl_days: 
     ttl_days: int 有効期間（日）。
     戻り値: str Cookieに入れるトークン（DBにはハッシュだけ保存する）。
     """
+
     token = secrets.token_urlsafe(32)
     expires_at = (now + timedelta(days=ttl_days)).isoformat()
     session_repository.insert_session(connection, hash_token(token), email, expires_at)
@@ -68,6 +71,7 @@ def login_with_dev_email(
     ttl_days: int セッションの有効期間（日）。
     戻り値: tuple[dict, str] ログインした利用者と、セッションのトークン。
     """
+
     # ブロック: 設定で無効なら、存在しないものとして扱う
     if not dev_login_enabled:
         raise DomainError(404, "not_found", "見つかりません")
@@ -89,6 +93,7 @@ def authorize_google_user(connection: Connection, claims: dict[str, Any]) -> dic
     claims: dict[str, Any] 検証済みのIDトークンの中身。
     戻り値: dict 許可リストにいる有効な利用者。確認に失敗したら DomainError(403)。
     """
+
     # ブロック: iss・メール確認済み・@gmail.com・sub の有無を確認する（メールは小文字にそろえて比較する）
     email = normalize_email(str(claims.get("email", "")))
     google_sub = str(claims.get("sub", ""))
@@ -131,6 +136,7 @@ def login_with_google(
     ttl_days: int セッションの有効期間（日）。
     戻り値: tuple[dict, str] ログインした利用者と、セッションのトークン。失敗はすべて同じ応答（403）。
     """
+
     # ブロック: クライアントIDが未設定ならGoogleログインは使えない
     if not client_id:
         raise login_denied("クライアントID未設定")
@@ -154,6 +160,7 @@ def authenticate_session(connection: Connection, token: str | None, now: datetim
     now: datetime 現在時刻。
     戻り値: dict ログイン中の利用者。未ログイン・期限切れ・無効化済みなら DomainError。
     """
+
     # ブロック: トークンからセッションを探す
     if not token:
         raise DomainError(401, "not_logged_in", "ログインしてください")
@@ -178,6 +185,7 @@ def logout(connection: Connection, token: str | None) -> None:
     connection: Connection DB接続。
     token: str | None Cookieのトークン。無ければ何もしない。
     """
+
     if token:
         session_repository.delete_session(connection, hash_token(token))
 
@@ -187,6 +195,7 @@ def ensure_manager(user: dict[str, Any]) -> dict[str, Any]:
     user: dict ログイン中の利用者。
     戻り値: dict 店長・管理人の利用者。それ以外は DomainError(403)。
     """
+
     if user["role"] != "manager":
         raise DomainError(403, "forbidden", "この操作は店長・管理人のみ行えます")
     return user

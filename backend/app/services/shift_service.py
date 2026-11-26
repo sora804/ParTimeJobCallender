@@ -12,6 +12,7 @@ from app.domain.rules import (
     BLOCK_MESSAGES,
     REASON_AFTER_DEADLINE,
     REASON_FULL,
+    SlotKey,
     get_block_reason,
     is_past_deadline,
     normalize_email,
@@ -31,6 +32,7 @@ def _validate_time_order(start_time: str, end_time: str) -> None:
     end_time: str 終了 "HH:MM"。
     戻り値: なし。終了が開始以前なら DomainError(422)。
     """
+
     # "HH:MM" は0埋めされているため、文字列のまま比較できる
     if end_time <= start_time:
         raise DomainError(422, "invalid_time", "終了時刻は開始時刻より後にしてください")
@@ -59,6 +61,7 @@ def submit_shift(
     ignore_deadline: bool 管理者の手動追加で、提出期限後も許可するか。
     戻り値: dict 確定したシフト。拒否のときは DomainError。
     """
+
     _validate_time_order(start_time, end_time)
 
     with immediate_transaction(connection):
@@ -68,7 +71,7 @@ def submit_shift(
 
         # ブロック: 受付ルールと上限を判定する（管理者の手動追加は期限後でも通す）
         block_reason = get_block_reason(
-            slot_key,
+            SlotKey(slot_key),
             now,
             slot_service.get_closed_dates(connection),
             shift_repository.count_shifts_in_slot(connection, slot_key),
@@ -115,6 +118,7 @@ def add_shift_as_admin(
     note: str 備考。
     戻り値: dict 追加したシフト。許可リストにいない人なら DomainError(404)。
     """
+
     # ブロック: 対象の利用者が許可リストにいる有効な人か確認する
     normalized_email = normalize_email(user_email)
     user = user_repository.get_user(connection, normalized_email)
@@ -133,6 +137,7 @@ def _get_editable_shift(connection: Connection, now: datetime, shift_id: int, us
     user_email: str | None 操作する利用者。管理者として操作するときは None（本人確認と期限確認を省く）。
     戻り値: dict 対象のシフト。
     """
+
     # ブロック: 存在と持ち主を確認する（他人のシフトは「無い」と同じ応答にして、存在を教えない）
     shift = shift_repository.get_shift(connection, shift_id)
     if shift is None or (user_email is not None and shift["user_email"] != user_email):
@@ -163,6 +168,7 @@ def update_own_shift(
     note: str 新しい備考。
     戻り値: dict 変更後のシフト。
     """
+
     _validate_time_order(start_time, end_time)
     with immediate_transaction(connection):
         _get_editable_shift(connection, now, shift_id, user_email)
@@ -181,6 +187,7 @@ def cancel_own_shift(connection: Connection, now: datetime, shift_id: int, user_
     user_email: str 操作する本人のメール。
     戻り値: なし。
     """
+
     with immediate_transaction(connection):
         _get_editable_shift(connection, now, shift_id, user_email)
         shift_repository.delete_shift(connection, shift_id)
@@ -193,6 +200,7 @@ def cancel_shift_as_admin(connection: Connection, now: datetime, shift_id: int) 
     shift_id: int シフトのID。
     戻り値: なし。
     """
+
     with immediate_transaction(connection):
         _get_editable_shift(connection, now, shift_id, None)
         shift_repository.delete_shift(connection, shift_id)
@@ -204,6 +212,7 @@ def list_my_shifts(connection: Connection, user_email: str) -> list[dict[str, An
     user_email: str 利用者のメール。
     戻り値: list[dict] 枠の順のシフト。
     """
+
     return shift_repository.list_shifts_by_user(connection, user_email)
 
 
@@ -212,4 +221,5 @@ def list_all_shifts(connection: Connection) -> list[dict[str, Any]]:
     connection: Connection DB接続。
     戻り値: list[dict] 枠の順のシフト。
     """
+
     return shift_repository.list_all_shifts(connection)

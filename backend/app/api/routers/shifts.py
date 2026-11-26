@@ -28,6 +28,7 @@ def list_slots(
     month: str "YYYY-MM" 形式の月。
     戻り値: list[SlotOut] その月の全日 × ランチ・ディナーの枠。
     """
+
     return slot_service.list_month_slots(connection, now, month)
 
 
@@ -44,6 +45,7 @@ def create_shift(
     body: ShiftCreate 提出内容。
     戻り値: ShiftOut 確定したシフト（201）。
     """
+
     return shift_service.submit_shift(
         connection, now, user["email"], body.slot_key, body.start_time, body.end_time, body.note
     )
@@ -59,6 +61,7 @@ def list_my_shifts(
     user: dict ログイン中の利用者。
     戻り値: list[ShiftOut] 枠の順のシフト。
     """
+
     return shift_service.list_my_shifts(connection, user["email"])
 
 
@@ -76,6 +79,7 @@ def update_shift(
     body: ShiftUpdate 新しい時間と備考。
     戻り値: ShiftOut 変更後のシフト。
     """
+
     return shift_service.update_own_shift(
         connection, now, shift_id, user["email"], body.start_time, body.end_time, body.note
     )
@@ -94,6 +98,7 @@ def cancel_shift(
     shift_id: int シフトのID。
     戻り値: なし（204）。
     """
+
     shift_service.cancel_own_shift(connection, now, shift_id, user["email"])
     return Response(status_code=204)
 
@@ -109,6 +114,7 @@ def get_schedule(
     week: date その週の任意の日（"YYYY-MM-DD"）。
     戻り値: list[ScheduleDay] 月曜から土曜までの6日分。
     """
+
     return schedule_service.get_week_schedule(connection, week)
 
 
@@ -122,4 +128,5 @@ def get_income(
     user: dict ログイン中の利用者。
     戻り値: IncomeOut 確定シフトの件数と合計時間。
     """
+
     return schedule_service.calculate_income(connection, user["email"])

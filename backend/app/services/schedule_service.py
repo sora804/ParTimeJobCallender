@@ -29,6 +29,7 @@ def get_week_schedule(connection: Connection, week: date) -> list[dict[str, Any]
     week: date その週の任意の日。
     戻り値: list[dict] 月曜から土曜までの6日分。
     """
+
     # ブロック: その週の月曜を求め、月曜〜土曜のシフトをまとめて取得する
     monday = week - timedelta(days=week.weekday())
     sunday = monday + timedelta(days=6)
@@ -53,6 +54,7 @@ def calculate_income(connection: Connection, user_email: str) -> dict[str, Any]:
     user_email: str 利用者のメール。
     戻り値: dict 確定シフトの件数 shift_count と合計時間 total_hours。
     """
+
     shifts = shift_repository.list_shifts_by_user(connection, user_email)
     total_hours = sum(_work_hours(shift["start_time"], shift["end_time"]) for shift in shifts)
     return {"shift_count": len(shifts), "total_hours": total_hours}

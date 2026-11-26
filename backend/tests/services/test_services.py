@@ -54,20 +54,27 @@ def submit(connection: Connection, email: str, slot_key: str = LUNCH, start: str
     end: str 終了 "HH:MM"。
     戻り値: dict 確定したシフト。
     """
+
     return shift_service.submit_shift(connection, NOW, email, slot_key, start, end, "")
 
 
 class TestShiftService:
-    def test_提出するとシフトが返り_一覧に出る(self, connection):
+    def test_submit_returns_shift_and_lists_it(self, connection):
+        """提出するとシフトが返り、一覧に出る。"""
+
         shift = submit(connection, "a@gmail.com")
         assert shift["user_name"] == "A"
         assert [s["id"] for s in shift_service.list_my_shifts(connection, "a@gmail.com")] == [shift["id"]]
 
-    def test_押下時刻は_引数のnowのミリ秒で記録される(self, connection):
+    def test_submitted_at_is_now_in_milliseconds(self, connection):
+        """押下時刻は、引数のnowのミリ秒で記録される。"""
+
         shift = submit(connection, "a@gmail.com")
         assert shift["submitted_at_ms"] == int(NOW.timestamp() * 1000)
 
-    def test_満員なら_slot_fullで_別の空き枠を返す(self, connection):
+    def test_full_slot_raises_slot_full_with_alternatives(self, connection):
+        """満員なら、slot_fullで、別の空き枠を返す。"""
+
         for email in ["a@gmail.com", "b@gmail.com", "c@gmail.com"]:
             submit(connection, email)
         with pytest.raises(DomainError) as error:
@@ -77,30 +84,40 @@ class TestShiftService:
         assert LUNCH not in error.value.extra["alternatives"]
         assert len(error.value.extra["alternatives"]) == shift_service.ALTERNATIVE_SLOT_LIMIT
 
-    def test_失敗したトランザクションは取り消され_次の提出に影響しない(self, connection):
+    def test_failed_transaction_is_rolled_back(self, connection):
+        """失敗したトランザクションは取り消され、次の提出に影響しない。"""
+
         with pytest.raises(DomainError):
             submit(connection, "a@gmail.com", start="15:00", end="11:00")
         # 取り消されていなければ、ここで「トランザクション中」のエラーになる
         assert submit(connection, "a@gmail.com")["slot_key"] == LUNCH
 
-    def test_管理者の手動追加は_メールの大文字小文字を区別せず_期限後も通す(self, connection):
+    def test_admin_add_ignores_email_case_and_deadline(self, connection):
+        """管理者の手動追加は、メールの大文字小文字を区別せず、期限後も通す。"""
+
         shift = shift_service.add_shift_as_admin(
             connection, NOW, "A@Gmail.com", "2026-11-24-lunch", "11:00", "15:00", "手動追加"
         )
         assert shift["user_email"] == "a@gmail.com"
 
-    def test_管理者の手動追加は_いない人なら404(self, connection):
+    def test_admin_add_unknown_user_is_404(self, connection):
+        """管理者の手動追加は、いない人なら404。"""
+
         with pytest.raises(DomainError) as error:
             shift_service.add_shift_as_admin(connection, NOW, "nobody@gmail.com", LUNCH, "11:00", "15:00", "")
         assert error.value.status_code == 404
 
-    def test_他人のシフトは_存在しない扱いの404(self, connection):
+    def test_others_shift_is_404(self, connection):
+        """他人のシフトは、存在しない扱いの404。"""
+
         shift = submit(connection, "a@gmail.com")
         with pytest.raises(DomainError) as error:
             shift_service.cancel_own_shift(connection, NOW, shift["id"], "b@gmail.com")
         assert error.value.code == "shift_not_found"
 
-    def test_期限後の本人の取消は拒否し_管理者の取消は通す(self, connection):
+    def test_cancel_after_deadline_rejected_for_owner_allowed_for_admin(self, connection):
+        """期限後の本人の取消は拒否し、管理者の取消は通す。"""
+
         shift = submit(connection, "a@gmail.com")
         late = NOW + timedelta(days=1)  # 11-25 の0時を過ぎている
         with pytest.raises(DomainError) as error:
@@ -112,12 +129,16 @@ class TestShiftService:
 
 
 class TestSlotService:
-    def test_上限の初期値は3で_変更が反映される(self, connection):
+    def test_default_capacity_is_3_and_can_be_changed(self, connection):
+        """上限の初期値は3で、変更が反映される。"""
+
         assert slot_service.get_capacity(connection, LUNCH) == 3
         slot_service.set_slot_capacity(connection, LUNCH, 5)
         assert slot_service.get_capacity(connection, LUNCH) == 5
 
-    def test_確定人数未満には下げられない(self, connection):
+    def test_capacity_cannot_go_below_confirmed(self, connection):
+        """確定人数未満には下げられない。"""
+
         submit(connection, "a@gmail.com")
         submit(connection, "b@gmail.com")
         with pytest.raises(DomainError) as error:
@@ -125,49 +146,65 @@ class TestSlotService:
         assert error.value.code == "capacity_below_confirmed"
         assert slot_service.get_capacity(connection, LUNCH) == 3
 
-    def test_枠のキーが不正なら422(self, connection):
+    def test_invalid_slot_key_is_422(self, connection):
+        """枠のキーが不正なら422。"""
+
         with pytest.raises(DomainError) as error:
             slot_service.set_slot_capacity(connection, "bad-key", 3)
         assert error.value.status_code == 422
 
-    def test_月の枠は日数の2倍で_確定人数と押せない理由を含む(self, connection):
+    def test_month_slots_have_two_per_day_with_count_and_reason(self, connection):
+        """月の枠は日数の2倍で、確定人数と押せない理由を含む。"""
+
         submit(connection, "a@gmail.com")
         slots = slot_service.list_month_slots(connection, NOW, "2026-11")
         assert len(slots) == 60
         target = next(slot for slot in slots if slot["slot_key"] == LUNCH)
         assert (target["confirmed_count"], target["blocked_reason"], target["date"]) == (1, None, date(2026, 11, 25))
 
-    def test_営業しない日を集合で返す(self, connection):
+    def test_closed_dates_returned_as_set(self, connection):
+        """営業しない日を集合で返す。"""
+
         closed_day_service.add_closed_day(connection, date(2026, 12, 31), "年末")
         assert slot_service.get_closed_dates(connection) == {"2026-12-31"}
 
 
 class TestScheduleService:
-    def test_週は月曜から土曜の6日分(self, connection):
+    def test_week_is_monday_to_saturday(self, connection):
+        """週は月曜から土曜の6日分。"""
+
         days = schedule_service.get_week_schedule(connection, date(2026, 11, 26))
         assert days[0]["date"] == date(2026, 11, 23)
         assert len(days) == 6
 
-    def test_予想収入は件数と合計時間(self, connection):
+    def test_income_has_count_and_total_hours(self, connection):
+        """予想収入は件数と合計時間。"""
+
         submit(connection, "a@gmail.com", LUNCH, "11:00", "15:00")
         submit(connection, "a@gmail.com", "2026-11-25-dinner", "17:00", "21:30")
         assert schedule_service.calculate_income(connection, "a@gmail.com") == {"shift_count": 2, "total_hours": 8.5}
 
 
 class TestUserService:
-    def test_追加するとメールが小文字にそろい_重複は拒否される(self, connection):
+    def test_add_user_lowercases_email_and_rejects_duplicate(self, connection):
+        """追加するとメールが小文字にそろい、重複は拒否される。"""
+
         user = user_service.add_user(connection, "New@Gmail.com", "新人", "worker")
         assert user["email"] == "new@gmail.com"
         with pytest.raises(DomainError) as error:
             user_service.add_user(connection, "NEW@gmail.com", "重複", "worker")
         assert error.value.code == "user_exists"
 
-    def test_gmail以外は422(self, connection):
+    def test_non_gmail_is_422(self, connection):
+        """gmail以外は422。"""
+
         with pytest.raises(DomainError) as error:
             user_service.add_user(connection, "x@example.com", "X", "worker")
         assert error.value.status_code == 422
 
-    def test_自分自身は削除できず_他人は削除できる(self, connection):
+    def test_cannot_delete_self_but_can_delete_others(self, connection):
+        """自分自身は削除できず、他人は削除できる。"""
+
         with pytest.raises(DomainError) as error:
             user_service.remove_user(connection, "boss@gmail.com", "BOSS@gmail.com")
         assert error.value.code == "cannot_delete_self"
@@ -175,28 +212,38 @@ class TestUserService:
         user_service.remove_user(connection, "boss@gmail.com", "a@gmail.com")
         assert user_repository.get_user(connection, "a@gmail.com") is None
 
-    def test_初期登録は_既にいる人を上書きしない(self, connection):
+    def test_seed_does_not_overwrite_existing_user(self, connection):
+        """初期登録は、既にいる人を上書きしない。"""
+
         user_service.seed_users(connection, [("a@gmail.com", "別名", "manager")])
         user = user_repository.get_user(connection, "a@gmail.com")
         assert (user["name"], user["role"]) == ("A", "worker")
 
-    def test_初期登録は_SeedUserを渡すと_名前付きで登録される(self, connection):
+    def test_seed_with_seed_user_registers_name(self, connection):
+        """初期登録は、SeedUserを渡すと、名前付きで登録される。"""
+
         user_service.seed_users(connection, [user_service.SeedUser(email="new@gmail.com", name="新人", role="manager")])
         user = user_repository.get_user(connection, "new@gmail.com")
         assert (user["name"], user["role"]) == ("新人", "manager")
 
 
 class TestAuthService:
-    def test_セッションを作ると_トークンで利用者を取り出せる(self, connection):
+    def test_session_token_returns_user(self, connection):
+        """セッションを作ると、トークンで利用者を取り出せる。"""
+
         token = auth_service.create_session(connection, "a@gmail.com", NOW, 14)
         assert auth_service.authenticate_session(connection, token, NOW)["email"] == "a@gmail.com"
 
-    def test_トークンがなければ401(self, connection):
+    def test_missing_token_is_401(self, connection):
+        """トークンがなければ401。"""
+
         with pytest.raises(DomainError) as error:
             auth_service.authenticate_session(connection, None, NOW)
         assert error.value.status_code == 401
 
-    def test_期限切れのセッションは消える(self, connection):
+    def test_expired_session_is_deleted(self, connection):
+        """期限切れのセッションは消える。"""
+
         token = auth_service.create_session(connection, "a@gmail.com", NOW, 14)
         with pytest.raises(DomainError) as error:
             auth_service.authenticate_session(connection, token, NOW + timedelta(days=15))
@@ -206,16 +253,22 @@ class TestAuthService:
             auth_service.authenticate_session(connection, token, NOW)
         assert error.value.code == "not_logged_in"
 
-    def test_ログアウトするとトークンは使えない(self, connection):
+    def test_token_unusable_after_logout(self, connection):
+        """ログアウトするとトークンは使えない。"""
+
         token = auth_service.create_session(connection, "a@gmail.com", NOW, 14)
         auth_service.logout(connection, token)
         with pytest.raises(DomainError):
             auth_service.authenticate_session(connection, token, NOW)
 
-    def test_ログアウトにトークンが無くても何も起きない(self, connection):
+    def test_logout_without_token_does_nothing(self, connection):
+        """ログアウトにトークンが無くても何も起きない。"""
+
         auth_service.logout(connection, None)
 
-    def test_店長以外は管理操作を拒否する(self, connection):
+    def test_non_manager_is_rejected_for_admin_actions(self, connection):
+        """店長以外は管理操作を拒否する。"""
+
         worker = user_repository.get_user(connection, "a@gmail.com")
         with pytest.raises(DomainError) as error:
             auth_service.ensure_manager(worker)
@@ -223,12 +276,16 @@ class TestAuthService:
         boss = user_repository.get_user(connection, "boss@gmail.com")
         assert auth_service.ensure_manager(boss) is boss
 
-    def test_開発用ログインは_設定が無効なら存在しない扱い(self, connection):
+    def test_dev_login_is_404_when_disabled(self, connection):
+        """開発用ログインは、設定が無効なら存在しない扱い。"""
+
         with pytest.raises(DomainError) as error:
             auth_service.login_with_dev_email(connection, False, "a@gmail.com", NOW, 14)
         assert error.value.status_code == 404
 
-    def test_Googleログインは_検証関数に任せ_クライアントIDを渡す(self, connection):
+    def test_google_login_passes_client_id_to_verifier(self, connection):
+        """Googleログインは、検証関数に任せ、クライアントIDを渡す。"""
+
         seen = {}
 
         def verifier(token: str, client_id: str) -> dict:

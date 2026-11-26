@@ -23,6 +23,7 @@ class DomainError(Exception):
         message: str 利用者に見せてよい日本語の説明。
         extra: dict[str, Any] | None 追加情報（例: 別の空き枠の一覧）。
         """
+
         super().__init__(message)
         self.status_code = status_code
         self.code = code
@@ -33,4 +34,5 @@ class DomainError(Exception):
         """レスポンスの本文にする辞書を作る関数。
         戻り値: dict[str, Any] code・message と追加情報を合わせた辞書。
         """
+
         return {"code": self.code, "message": self.message, **self.extra}

@@ -13,6 +13,7 @@ def list_users(connection: Connection) -> list[dict[str, Any]]:
     connection: Connection DB接続。
     戻り値: list[dict] メールアドレス順の利用者。
     """
+
     return user_repository.list_users(connection)
 
 
@@ -24,6 +25,7 @@ def add_user(connection: Connection, email: str, name: str, role: str) -> dict[s
     role: str "worker" か "manager"。
     戻り値: dict 追加した利用者。形式が違えば DomainError(422)、登録済みなら DomainError(409)。
     """
+
     # ブロック: メールの形式と重複を確認する
     normalized_email = normalize_email(email)
     if not is_allowed_email(normalized_email):
@@ -46,6 +48,7 @@ def remove_user(connection: Connection, manager_email: str, target_email: str) -
     target_email: str 削除する利用者のメール。
     戻り値: なし。自分自身なら DomainError(409)、いなければ DomainError(404)。
     """
+
     target = normalize_email(target_email)
     if target == manager_email:
         raise DomainError(409, "cannot_delete_self", "自分自身は削除できません")
@@ -71,6 +74,7 @@ def seed_users(connection: Connection, users_to_seed: list[SeedUser]) -> None:
     connection: Connection DB接続。
     users_to_seed: list[SeedUser] 登録する利用者の一覧。
     """
+
     # ブロック: 展開して登録する（NamedTuple も素のタプルも同じ順で展開できる）
     for email, name, role in users_to_seed:
         if user_repository.get_user(connection, email) is None:

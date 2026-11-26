@@ -24,6 +24,7 @@ def _set_session_cookie(response: Response, token: str, settings: Settings) -> N
     token: str セッションのトークン。
     settings: Settings アプリの設定（有効期間とSecureの有無）。
     """
+
     response.set_cookie(
         SESSION_COOKIE_NAME,
         token,
@@ -48,6 +49,7 @@ def dev_login(
     body: DevLoginIn ログインするメール。
     戻り値: UserOut ログインした利用者。
     """
+
     user, token = auth_service.login_with_dev_email(
         connection, settings.dev_login_enabled, body.email, now, settings.session_ttl_days
     )
@@ -70,6 +72,7 @@ def google_login(
     request: Request 今のリクエスト（検証関数を取り出すため）。
     戻り値: UserOut ログインした利用者。失敗はすべて同じ応答（403）。
     """
+
     user, token = auth_service.login_with_google(
         connection,
         request.app.state.google_verifier,
@@ -92,6 +95,7 @@ def logout(
     \f
     戻り値: なし（204）。
     """
+
     auth_service.logout(connection, request.cookies.get(SESSION_COOKIE_NAME))
     response.delete_cookie(SESSION_COOKIE_NAME, path="/")
 
@@ -103,4 +107,5 @@ def me(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
     user: dict ログイン中の利用者。
     戻り値: UserOut 自分の情報（ロールを含む）。
     """
+
     return user

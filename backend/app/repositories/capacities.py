@@ -9,6 +9,7 @@ def get_capacity_overrides(connection: Connection, slot_keys: list[str]) -> dict
     slot_keys: list[str] 調べる枠のキー。
     戻り値: dict[str, int] 枠のキー → 上限人数。
     """
+
     if not slot_keys:
         return {}
     placeholders = ",".join("?" for _ in slot_keys)
@@ -25,6 +26,7 @@ def upsert_capacity(connection: Connection, slot_key: str, capacity: int) -> Non
     slot_key: str 枠のキー。
     capacity: int 上限人数。
     """
+
     connection.execute(
         """
         INSERT INTO slot_capacities (slot_key, capacity) VALUES (?, ?)

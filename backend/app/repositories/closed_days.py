@@ -9,6 +9,7 @@ def list_closed_days(connection: Connection) -> list[Row]:
     connection: Connection DB接続。
     戻り値: list[dict] date と reason を持つ辞書の一覧。
     """
+
     rows = connection.execute("SELECT date, reason FROM closed_days ORDER BY date").fetchall()
     return [dict(row) for row in rows]
 
@@ -19,6 +20,7 @@ def insert_closed_day(connection: Connection, closed_date: str, reason: str) -> 
     closed_date: str "YYYY-MM-DD"。
     reason: str 理由。
     """
+
     connection.execute("INSERT INTO closed_days (date, reason) VALUES (?, ?)", (closed_date, reason))
 
 
@@ -28,5 +30,6 @@ def delete_closed_day(connection: Connection, closed_date: str) -> bool:
     closed_date: str "YYYY-MM-DD"。
     戻り値: bool 削除したらTrue、無ければFalse。
     """
+
     cursor = connection.execute("DELETE FROM closed_days WHERE date = ?", (closed_date,))
     return cursor.rowcount > 0
