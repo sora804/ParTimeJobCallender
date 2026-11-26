@@ -58,10 +58,11 @@ CREATE TABLE IF NOT EXISTS closed_days (
 """
 
 
-# SQLiteに接続する関数。リクエストごとに1つ作って使う。
-# db_path: str SQLiteファイルのパス。
-# 戻り値: Connection 行を辞書のように読め、トランザクションは手動で制御する接続。
 def connect(db_path: str) -> Connection:
+    """SQLiteに接続する関数。リクエストごとに1つ作って使う。
+    db_path: str SQLiteファイルのパス。
+    戻り値: Connection 行を辞書のように読め、トランザクションは手動で制御する接続。
+    """
     # ブロック: 接続する。isolation_level=None で、BEGIN/COMMIT を自分で書く（暗黙のトランザクションを使わない）
     connection = sqlite3.connect(db_path, timeout=10, isolation_level=None, check_same_thread=False)
     connection.row_factory = sqlite3.Row
@@ -72,9 +73,10 @@ def connect(db_path: str) -> Connection:
     return connection
 
 
-# テーブルを作る関数。すでにあれば何もしない。
-# db_path: str SQLiteファイルのパス。親ディレクトリが無ければ作る。
 def init_db(db_path: str) -> None:
+    """テーブルを作る関数。すでにあれば何もしない。
+    db_path: str SQLiteファイルのパス。親ディレクトリが無ければ作る。
+    """
     # ブロック: 保存先のディレクトリを用意する
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
 
@@ -86,12 +88,13 @@ def init_db(db_path: str) -> None:
         connection.close()
 
 
-# 書き込みトランザクションを開始して、成功すれば確定、例外なら取り消す関数。
-# なぜ IMMEDIATE: 「人数を数える→登録する」の間に他のリクエストが割り込めないよう、最初に書き込みロックを取るため。
-# connection: Connection 使う接続。
-# 戻り値: Iterator[None] with文で使う。
 @contextmanager
 def immediate_transaction(connection: Connection) -> Iterator[None]:
+    """書き込みトランザクションを開始して、成功すれば確定、例外なら取り消す関数。
+    なぜ IMMEDIATE: 「人数を数える→登録する」の間に他のリクエストが割り込めないよう、最初に書き込みロックを取るため。
+    connection: Connection 使う接続。
+    戻り値: Iterator[None] with文で使う。
+    """
     connection.execute("BEGIN IMMEDIATE")
     try:
         yield

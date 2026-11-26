@@ -10,11 +10,6 @@ from typing import Any
 class DomainError(Exception):
     """APIが返す業務上のエラー。"""
 
-    # エラーを作る関数。
-    # status_code: int HTTPステータス。
-    # code: str 機械が読むエラー種別（例: "slot_full"）。
-    # message: str 利用者に見せてよい日本語の説明。
-    # extra: dict[str, Any] | None 追加情報（例: 別の空き枠の一覧）。
     def __init__(
         self,
         status_code: int,
@@ -22,13 +17,20 @@ class DomainError(Exception):
         message: str,
         extra: dict[str, Any] | None = None,
     ) -> None:
+        """エラーを作る関数。
+        status_code: int HTTPステータス。
+        code: str 機械が読むエラー種別（例: "slot_full"）。
+        message: str 利用者に見せてよい日本語の説明。
+        extra: dict[str, Any] | None 追加情報（例: 別の空き枠の一覧）。
+        """
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.extra = extra or {}
 
-    # レスポンスの本文にする辞書を作る関数。
-    # 戻り値: dict[str, Any] code・message と追加情報を合わせた辞書。
     def to_body(self) -> dict[str, Any]:
+        """レスポンスの本文にする辞書を作る関数。
+        戻り値: dict[str, Any] code・message と追加情報を合わせた辞書。
+        """
         return {"code": self.code, "message": self.message, **self.extra}

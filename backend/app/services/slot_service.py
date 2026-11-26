@@ -9,9 +9,9 @@ from typing import Any
 
 from app.domain.errors import DomainError
 from app.domain.rules import (
-    DEFAULT_CAPACITY,
-    OPEN_DAYS_BEFORE,
-    SLOT_KINDS,
+    DEFAULT_MAX_SLOT_STAFF,
+    SLOT_TIMES_KINDS,
+    SUBMITABLE_DAYS,
     build_slot_key,
     get_block_reason,
     split_slot_key,
@@ -22,34 +22,37 @@ from app.repositories import closed_days as closed_day_repository
 from app.repositories import shifts as shift_repository
 
 
-# 枠の上限人数を返す関数。変更されていなければ初期値。
-# connection: Connection DB接続。
-# slot_key: str 枠のキー。
-# 戻り値: int 上限人数。
 def get_capacity(connection: Connection, slot_key: str) -> int:
+    """枠の上限人数を返す関数。変更されていなければ初期値。
+    connection: Connection DB接続。
+    slot_key: str 枠のキー。
+    戻り値: int 上限人数。
+    """
     overrides = capacity_repository.get_capacity_overrides(connection, [slot_key])
-    return overrides.get(slot_key, DEFAULT_CAPACITY)
+    return overrides.get(slot_key, DEFAULT_MAX_SLOT_STAFF)
 
 
-# 営業しない日の日付の集合を返す関数。
-# connection: Connection DB接続。
-# 戻り値: set[str] "YYYY-MM-DD" の集合。
 def get_closed_dates(connection: Connection) -> set[str]:
+    """営業しない日の日付の集合を返す関数。
+    connection: Connection DB接続。
+    戻り値: set[str] "YYYY-MM-DD" の集合。
+    """
     return {closed_day["date"] for closed_day in closed_day_repository.list_closed_days(connection)}
 
 
-# 今日から先で、空きのある枠を日付順に探す関数。満員で落ちた人へ別日を案内するために使う。
-# connection: Connection DB接続。
-# now: datetime 現在時刻。
-# limit: int 最大何件探すか。
-# 戻り値: list[str] 空きのある枠のキー。
 def find_open_slot_keys(connection: Connection, now: datetime, limit: int) -> list[str]:
+    """今日から先で、空きのある枠を日付順に探す関数。満員で落ちた人へ別日を案内するために使う。
+    connection: Connection DB接続。
+    now: datetime 現在時刻。
+    limit: int 最大何件探すか。
+    戻り値: list[str] 空きのある枠のキー。
+    """
     # ブロック: 受付開始の範囲（今日から7日先まで）を、日付順・ランチ→ディナーの順に調べる
     closed_dates = get_closed_dates(connection)
     found: list[str] = []
-    for day_offset in range(OPEN_DAYS_BEFORE + 1):
+    for day_offset in range(SUBMITABLE_DAYS + 1):
         slot_date: date = now.date() + timedelta(days=day_offset)
-        for slot_kind in SLOT_KINDS:
+        for slot_kind in SLOT_TIMES_KINDS:
             slot_key = build_slot_key(slot_date, slot_kind)
             block_reason = get_block_reason(
                 slot_key,
@@ -65,13 +68,14 @@ def find_open_slot_keys(connection: Connection, now: datetime, limit: int) -> li
     return found
 
 
-# 月の枠の一覧を作る関数。残枠と、押せる/押せないの状態を含む。
-# なぜサーバーで判定して返す: 受付ルールの判定を1か所に持ち、フロントはその結果を表示するだけにできるため。
-# connection: Connection DB接続。
-# now: datetime 現在時刻。
-# month: str "YYYY-MM" 形式の月。
-# 戻り値: list[dict] その月の全日 × ランチ・ディナーの枠。
 def list_month_slots(connection: Connection, now: datetime, month: str) -> list[dict[str, Any]]:
+    """月の枠の一覧を作る関数。残枠と、押せる/押せないの状態を含む。
+    なぜサーバーで判定して返す: 受付ルールの判定を1か所に持ち、フロントはその結果を表示するだけにできるため。
+    connection: Connection DB接続。
+    now: datetime 現在時刻。
+    month: str "YYYY-MM" 形式の月。
+    戻り値: list[dict] その月の全日 × ランチ・ディナーの枠。
+    """
     # ブロック: 月の範囲と、その月のシフト・営業しない日・上限の変更をまとめて取得する（枠ごとにDBへ行かない）
     year, month_number = int(month[:4]), int(month[5:])
     last_day = calendar.monthrange(year, month_number)[1]
@@ -86,7 +90,7 @@ def list_month_slots(connection: Connection, now: datetime, month: str) -> list[
     all_slot_keys = [
         build_slot_key(first_date + timedelta(days=offset), slot_kind)
         for offset in range(last_day)
-        for slot_kind in SLOT_KINDS
+        for slot_kind in SLOT_TIMES_KINDS
     ]
     capacity_overrides = capacity_repository.get_capacity_overrides(connection, all_slot_keys)
 
@@ -95,7 +99,7 @@ def list_month_slots(connection: Connection, now: datetime, month: str) -> list[
     for slot_key in all_slot_keys:
         slot_date, slot_kind = split_slot_key(slot_key)
         confirmed_count = confirmed_counts.get(slot_key, 0)
-        capacity = capacity_overrides.get(slot_key, DEFAULT_CAPACITY)
+        capacity = capacity_overrides.get(slot_key, DEFAULT_MAX_SLOT_STAFF)
         slots.append(
             {
                 "slot_key": slot_key,
@@ -109,13 +113,14 @@ def list_month_slots(connection: Connection, now: datetime, month: str) -> list[
     return slots
 
 
-# 管理者が枠の上限人数を変更する関数。確定済み人数未満にはできない。
-# 確認と保存を1つのトランザクションにして、確認後に誰かが提出して食い違うのを防ぐ。
-# connection: Connection DB接続。
-# slot_key: str 枠のキー。形式が正しくなければ DomainError(422)。
-# capacity: int 新しい上限人数。
-# 戻り値: int 変更後の上限人数。
 def set_slot_capacity(connection: Connection, slot_key: str, capacity: int) -> int:
+    """管理者が枠の上限人数を変更する関数。確定済み人数未満にはできない。
+    確認と保存を1つのトランザクションにして、確認後に誰かが提出して食い違うのを防ぐ。
+    connection: Connection DB接続。
+    slot_key: str 枠のキー。形式が正しくなければ DomainError(422)。
+    capacity: int 新しい上限人数。
+    戻り値: int 変更後の上限人数。
+    """
     # ブロック: 枠のキーの形式を確認する（URLのパラメータは自動では検証されないため）
     try:
         split_slot_key(slot_key)

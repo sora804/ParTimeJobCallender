@@ -17,11 +17,12 @@ OPEN_DINNER = "2026-11-25-dinner"
 EXTRA_WORKERS = ["suzuki.misaki@gmail.com", "takahashi.ken@gmail.com", "ito.sakura@gmail.com"]
 
 
-# 指定した人たちで、枠を埋める関数。
-# app: FastAPI テスト用のアプリ。
-# slot_key: str 埋める枠。
-# emails: list[str] 提出する人のメール。
 def fill_slot(app, slot_key: str, emails: list[str]) -> None:
+    """指定した人たちで、枠を埋める関数。
+    app: FastAPI テスト用のアプリ。
+    slot_key: str 埋める枠。
+    emails: list[str] 提出する人のメール。
+    """
     for email in emails:
         with login_client(app, email) as client:
             response = client.post("/shifts", json=shift_body(slot_key))

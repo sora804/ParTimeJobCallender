@@ -3,11 +3,12 @@
 from app.infrastructure.database import Connection
 
 
-# 枠の上限人数の変更を取得する関数。変更が無い枠は含まれない（初期値は呼び出し側で補う）。
-# connection: Connection DB接続。
-# slot_keys: list[str] 調べる枠のキー。
-# 戻り値: dict[str, int] 枠のキー → 上限人数。
 def get_capacity_overrides(connection: Connection, slot_keys: list[str]) -> dict[str, int]:
+    """枠の上限人数の変更を取得する関数。変更が無い枠は含まれない（初期値は呼び出し側で補う）。
+    connection: Connection DB接続。
+    slot_keys: list[str] 調べる枠のキー。
+    戻り値: dict[str, int] 枠のキー → 上限人数。
+    """
     if not slot_keys:
         return {}
     placeholders = ",".join("?" for _ in slot_keys)
@@ -18,11 +19,12 @@ def get_capacity_overrides(connection: Connection, slot_keys: list[str]) -> dict
     return {row["slot_key"]: row["capacity"] for row in rows}
 
 
-# 枠の上限人数を保存する関数（あれば上書き）。
-# connection: Connection DB接続。
-# slot_key: str 枠のキー。
-# capacity: int 上限人数。
 def upsert_capacity(connection: Connection, slot_key: str, capacity: int) -> None:
+    """枠の上限人数を保存する関数（あれば上書き）。
+    connection: Connection DB接続。
+    slot_key: str 枠のキー。
+    capacity: int 上限人数。
+    """
     connection.execute(
         """
         INSERT INTO slot_capacities (slot_key, capacity) VALUES (?, ?)

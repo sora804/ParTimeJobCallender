@@ -52,10 +52,11 @@ FORBIDDEN_IMPORTS: dict[str, dict[str, str]] = {
 }
 
 
-# ファイルがimportしているモジュール名を、すべて集める関数。
-# path: Path 調べるPythonファイル。
-# 戻り値: list[str] "app.api.schemas" や "fastapi" のようなモジュール名。
 def collect_imported_modules(path: Path) -> list[str]:
+    """ファイルがimportしているモジュール名を、すべて集める関数。
+    path: Path 調べるPythonファイル。
+    戻り値: list[str] "app.api.schemas" や "fastapi" のようなモジュール名。
+    """
     tree = ast.parse(path.read_text(encoding="utf-8"))
     modules: list[str] = []
     for node in ast.walk(tree):
@@ -68,18 +69,20 @@ def collect_imported_modules(path: Path) -> list[str]:
     return modules
 
 
-# モジュール名が、禁止された名前（またはその配下）に当たるか判定する関数。
-# module: str importされたモジュール名。
-# forbidden: str 禁止された名前（"app.api" など）。
-# 戻り値: bool 当たればTrue。
 def matches(module: str, forbidden: str) -> bool:
+    """モジュール名が、禁止された名前（またはその配下）に当たるか判定する関数。
+    module: str importされたモジュール名。
+    forbidden: str 禁止された名前（"app.api" など）。
+    戻り値: bool 当たればTrue。
+    """
     return module == forbidden or module.startswith(forbidden + ".")
 
 
-# 層に属するPythonファイルの一覧を返す関数。
-# layer: str 層のディレクトリ名。
-# 戻り値: list[Path] その層のファイル（__init__.py を除く）。
 def layer_files(layer: str) -> list[Path]:
+    """層に属するPythonファイルの一覧を返す関数。
+    layer: str 層のディレクトリ名。
+    戻り値: list[Path] その層のファイル（__init__.py を除く）。
+    """
     return sorted(path for path in (APP_DIR / layer).rglob("*.py") if path.name != "__init__.py")
 
 

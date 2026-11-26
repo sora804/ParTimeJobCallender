@@ -8,11 +8,12 @@ import os
 from dataclasses import dataclass
 
 
-# 環境変数の真偽値を読む関数。
-# name: str 環境変数の名前。
-# default: bool 未設定のときの値。
-# 戻り値: bool "1" "true" "yes" "on"（大文字小文字は区別しない）ならTrue。
 def _read_bool(name: str, default: bool) -> bool:
+    """環境変数の真偽値を読む関数。
+    name: str 環境変数の名前。
+    default: bool 未設定のときの値。
+    戻り値: bool "1" "true" "yes" "on"（大文字小文字は区別しない）ならTrue。
+    """
     raw_value = os.environ.get(name)
     if raw_value is None:
         return default
@@ -39,9 +40,10 @@ class Settings:
     initial_admin_email: str = ""
 
 
-# 環境変数から設定を作る関数。
-# 戻り値: Settings 環境変数（SHIFT_ で始まる名前）を反映した設定。
 def load_settings() -> Settings:
+    """環境変数から設定を作る関数。
+    戻り値: Settings 環境変数（SHIFT_ で始まる名前）を反映した設定。
+    """
     return Settings(
         db_path=os.environ.get("SHIFT_DB_PATH", "data/shift.db"),
         session_ttl_days=int(os.environ.get("SHIFT_SESSION_TTL_DAYS", "14")),

@@ -12,9 +12,11 @@ from fastapi.responses import JSONResponse
 from app.domain.errors import DomainError
 
 
-# エラーの返し方を登録する関数。
-# app: FastAPI 登録先のアプリ。
 def register_error_handlers(app: FastAPI) -> None:
+    """エラーの返し方を登録する関数。
+    app: FastAPI 登録先のアプリ。
+    """
+
     @app.exception_handler(DomainError)
     async def handle_domain_error(_request: Request, error: DomainError) -> JSONResponse:
         return JSONResponse(status_code=error.status_code, content=error.to_body())

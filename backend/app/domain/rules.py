@@ -11,10 +11,10 @@ from zoneinfo import ZoneInfo
 JST = ZoneInfo("Asia/Tokyo")
 
 # 枠の上限人数の初期値。管理画面で枠ごとに変更できる。
-DEFAULT_CAPACITY = 3
+DEFAULT_MAX_SLOT_STAFF = 3
 # 受付開始は、シフト日の何日前からか。
-OPEN_DAYS_BEFORE = 7
-SLOT_KINDS = ("lunch", "dinner")
+SUBMITABLE_DAYS = 7
+SLOT_TIMES_KINDS = ("lunch", "dinner")
 
 # 利用できるメールアドレスの末尾。Googleアカウントのうち、個人の@gmail.comのみ使う（要件定義）。
 ALLOWED_EMAIL_SUFFIX = "@gmail.com"
@@ -35,84 +35,85 @@ BLOCK_MESSAGES = {
 }
 
 
-# メールアドレスを、比較できる形（前後の空白を除き、小文字）にそろえる関数。
-# なぜそろえる: 大文字小文字や空白の違いで、同じ人が別人扱いになるのを防ぐため。
-# email: str 入力されたメールアドレス。
-# 戻り値: str そろえた後のメールアドレス。
 def normalize_email(email: str) -> str:
+    """メールアドレスを、比較できる形（前後の空白を除き、小文字）にそろえる関数。
+    なぜそろえる: 大文字小文字や空白の違いで、同じ人が別人扱いになるのを防ぐため。
+    email: str 入力されたメールアドレス。
+    戻り値: str そろえた後のメールアドレス。
+    """
     return email.strip().lower()
 
 
-# 利用できるメールアドレスか判定する関数。@gmail.com で終わり、@の前が空でないこと。
-# email: str そろえた後のメールアドレス。
-# 戻り値: bool 利用できるならTrue。
 def is_allowed_email(email: str) -> bool:
+    """利用できるメールアドレスか判定する関数。@gmail.com で終わり、@の前が空でないこと。
+    email: str そろえた後のメールアドレス。
+    戻り値: bool 利用できるならTrue。
+    """
     return email.endswith(ALLOWED_EMAIL_SUFFIX) and len(email) > len(ALLOWED_EMAIL_SUFFIX)
 
 
-# 現在の日本時間を返す関数。
-# 戻り値: datetime タイムゾーン付きの現在時刻。
 def now_jst() -> datetime:
+    """現在の日本時間を返す関数。
+    戻り値: datetime タイムゾーン付きの現在時刻。
+    """
     return datetime.now(JST)
 
 
-# 枠のキーを作る関数。
-# slot_date: date シフトの日付。
-# slot_kind: str "lunch" か "dinner"。
-# 戻り値: str "2026-12-01-lunch" の形のキー。
-def build_slot_key(slot_date: date, slot_kind: str) -> str:
-    return f"{slot_date.isoformat()}-{slot_kind}"
+def build_slot_key(slot_date: date, slot_time_kind: str) -> str:
+    """枠のキーを作る関数。
+    slot_date: date シフトの日付。
+    slot_time_kind: str "lunch" か "dinner"。
+    戻り値: str "2026-12-01-lunch" の形のキー。
+    """
+    return f"{slot_date.isoformat()}-{slot_time_kind}"
 
 
-# 枠のキーを日付と種類に分解する関数。形式が正しくなければ ValueError。
-# slot_key: str "YYYY-MM-DD-lunch" の形のキー。
-# 戻り値: tuple[date, str] 日付と、枠の種類。
 def split_slot_key(slot_key: str) -> tuple[date, str]:
+    """枠のキーを日付と種類に分解する関数。形式が正しくなければ ValueError。
+    slot_key: str "YYYY-MM-DD-lunch" の形のキー。
+    戻り値: tuple[date, str] 日付と、枠の種類。
+    """
     # ブロック: 長さと種類を確認する（"YYYY-MM-DD" の10文字 + "-" + 種類）
     if len(slot_key) < 12 or slot_key[10] != "-":
         raise ValueError(f"枠のキーの形式が正しくありません: {slot_key}")
     slot_kind = slot_key[11:]
-    if slot_kind not in SLOT_KINDS:
+    if slot_kind not in SLOT_TIMES_KINDS:
         raise ValueError(f"枠の種類が正しくありません: {slot_kind}")
 
     # ブロック: 日付として正しいか確認する（2月30日などを弾く）
     return date.fromisoformat(slot_key[:10]), slot_kind
 
 
-# 枠の提出期限を求める関数。ランチは前日24時（=当日0時）、ディナーは当日15時。
-# slot_key: str 枠のキー。
-# 戻り値: datetime 提出期限（日本時間）。
 def submission_deadline(slot_key: str) -> datetime:
+    """枠の提出期限を求める関数。ランチは前日24時（=当日0時）、ディナーは当日15時。
+    slot_key: str 枠のキー。
+    戻り値: datetime 提出期限（日本時間）。
+    """
     slot_date, slot_kind = split_slot_key(slot_key)
     if slot_kind == "lunch":
         return datetime.combine(slot_date, time(0, 0), tzinfo=JST)
     return datetime.combine(slot_date, time(15, 0), tzinfo=JST)
 
 
-# 枠の受付開始日時を求める関数。シフト日の1週間前の0時。
-# slot_key: str 枠のキー。
-# 戻り値: datetime 受付開始（日本時間）。
 def opening_time(slot_key: str) -> datetime:
+    """枠の受付開始日時を求める関数。シフト日の1週間前の0時。
+    slot_key: str 枠のキー。
+    戻り値: datetime 受付開始（日本時間）。
+    """
     slot_date, _ = split_slot_key(slot_key)
-    opening_date = slot_date - timedelta(days=OPEN_DAYS_BEFORE)
+    opening_date = slot_date - timedelta(days=SUBMITABLE_DAYS)
     return datetime.combine(opening_date, time(0, 0), tzinfo=JST)
 
 
-# 提出期限を過ぎているか判定する関数。変更・キャンセルの可否に使う。
-# slot_key: str 枠のキー。
-# now: datetime 現在時刻。
-# 戻り値: bool 期限ちょうど以降ならTrue。
 def is_past_deadline(slot_key: str, now: datetime) -> bool:
+    """提出期限を過ぎているか判定する関数。変更・キャンセルの可否に使う。
+    slot_key: str 枠のキー。
+    now: datetime 現在時刻。
+    戻り値: bool 期限ちょうど以降ならTrue。
+    """
     return now >= submission_deadline(slot_key)
 
 
-# 枠が押せない理由を判定する関数。順番は、日曜→営業しない日→受付前→期限後→満員。
-# slot_key: str 枠のキー。
-# now: datetime 現在時刻。
-# closed_dates: set[str] 営業しない日（"YYYY-MM-DD"）の集合。
-# confirmed_count: int その枠の確定済み人数。
-# capacity: int その枠の上限人数。
-# 戻り値: str | None 押せない理由。押せるなら None。
 def get_block_reason(
     slot_key: str,
     now: datetime,
@@ -120,6 +121,14 @@ def get_block_reason(
     confirmed_count: int,
     capacity: int,
 ) -> str | None:
+    """枠が押せない理由を判定する関数。順番は、日曜→営業しない日→受付前→期限後→満員。
+    slot_key: str 枠のキー。
+    now: datetime 現在時刻。
+    closed_dates: set[str] 営業しない日（"YYYY-MM-DD"）の集合。
+    confirmed_count: int その枠の確定済み人数。
+    capacity: int その枠の上限人数。
+    戻り値: str | None 押せない理由。押せるなら None。
+    """
     slot_date, _ = split_slot_key(slot_key)
 
     # ブロック: 日曜・営業しない日は常に押せない（日曜は設定不要で固定）

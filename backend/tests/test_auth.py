@@ -16,11 +16,13 @@ from tests.conftest import MANAGER, WORKER, login_client
 DENIED_BODY = {"code": "login_denied", "message": "利用できません"}
 
 
-# Googleログインを試すために、検証結果(claims)を返す偽の検証関数つきでアプリを作る関数。
-# settings: Settings 設定。
-# claims: dict | Exception 検証関数が返す中身、または投げる例外。
-# 戻り値: TestClient テスト用クライアント。
 def google_client(settings: Settings, claims: dict[str, Any] | Exception) -> TestClient:
+    """Googleログインを試すために、検証結果(claims)を返す偽の検証関数つきでアプリを作る関数。
+    settings: Settings 設定。
+    claims: dict | Exception 検証関数が返す中身、または投げる例外。
+    戻り値: TestClient テスト用クライアント。
+    """
+
     def verifier(_token: str, _client_id: str) -> dict[str, Any]:
         if isinstance(claims, Exception):
             raise claims
@@ -29,10 +31,11 @@ def google_client(settings: Settings, claims: dict[str, Any] | Exception) -> Tes
     return TestClient(create_app(settings, google_verifier=verifier))
 
 
-# 正常なGoogleのclaimsを作る関数。
-# overrides: 上書きする項目。
-# 戻り値: dict 検証を通ったIDトークンの中身。
 def valid_claims(**overrides: Any) -> dict[str, Any]:
+    """正常なGoogleのclaimsを作る関数。
+    overrides: 上書きする項目。
+    戻り値: dict 検証を通ったIDトークンの中身。
+    """
     claims = {
         "iss": "https://accounts.google.com",
         "email": WORKER,

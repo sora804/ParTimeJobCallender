@@ -14,19 +14,21 @@ from app.domain.rules import split_slot_key
 _TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
-# "HH:MM" 形式の時刻か検証する関数。
-# value: str 検証する文字列。
-# 戻り値: str 正しければそのまま返す。誤っていれば ValueError。
 def _validate_time(value: str) -> str:
+    """ "HH:MM" 形式の時刻か検証する関数。
+    value: str 検証する文字列。
+    戻り値: str 正しければそのまま返す。誤っていれば ValueError。
+    """
     if not _TIME_PATTERN.match(value):
         raise ValueError('時刻は "HH:MM" の形式で入力してください')
     return value
 
 
-# 枠のキーの形式を検証する関数。
-# value: str 検証する文字列。
-# 戻り値: str 正しければそのまま返す。誤っていれば ValueError。
 def _validate_slot_key(value: str) -> str:
+    """枠のキーの形式を検証する関数。
+    value: str 検証する文字列。
+    戻り値: str 正しければそのまま返す。誤っていれば ValueError。
+    """
     split_slot_key(value)
     return value
 

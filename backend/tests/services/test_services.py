@@ -45,14 +45,15 @@ def connection(tmp_path: Path):
     conn.close()
 
 
-# 提出を簡単に呼ぶ関数。
-# connection: Connection DB接続。
-# email: str 提出する人。
-# slot_key: str 枠のキー。
-# start: str 開始 "HH:MM"。
-# end: str 終了 "HH:MM"。
-# 戻り値: dict 確定したシフト。
 def submit(connection: Connection, email: str, slot_key: str = LUNCH, start: str = "11:00", end: str = "15:00") -> dict:
+    """提出を簡単に呼ぶ関数。
+    connection: Connection DB接続。
+    email: str 提出する人。
+    slot_key: str 枠のキー。
+    start: str 開始 "HH:MM"。
+    end: str 終了 "HH:MM"。
+    戻り値: dict 確定したシフト。
+    """
     return shift_service.submit_shift(connection, NOW, email, slot_key, start, end, "")
 
 
@@ -180,9 +181,7 @@ class TestUserService:
         assert (user["name"], user["role"]) == ("A", "worker")
 
     def test_初期登録は_SeedUserを渡すと_名前付きで登録される(self, connection):
-        user_service.seed_users(
-            connection, [user_service.SeedUser(email="new@gmail.com", name="新人", role="manager")]
-        )
+        user_service.seed_users(connection, [user_service.SeedUser(email="new@gmail.com", name="新人", role="manager")])
         user = user_repository.get_user(connection, "new@gmail.com")
         assert (user["name"], user["role"]) == ("新人", "manager")
 
