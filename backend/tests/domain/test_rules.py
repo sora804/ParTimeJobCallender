@@ -1,6 +1,7 @@
 """受付ルールの単体テスト。境界の前後（1ミリ秒、1マイクロ秒）を確認する。"""
 
 from datetime import date, datetime, timedelta
+from typing import get_args
 
 import pytest
 
@@ -11,6 +12,9 @@ from app.domain.rules import (
     REASON_CLOSED_DAY,
     REASON_FULL,
     REASON_SUNDAY,
+    SLOT_TIMES_KINDS,
+    LunchOrDinner,
+    SlotKey,
     build_slot_key,
     get_block_reason,
     is_allowed_email,
@@ -29,7 +33,7 @@ IN_PERIOD = datetime(2026, 11, 28, 12, 0, tzinfo=JST)
 class TestSlotKey:
     def test_作ったキーを分解すると元に戻る(self):
         assert build_slot_key(date(2026, 12, 1), "dinner") == DINNER
-        assert split_slot_key(DINNER) == (date(2026, 12, 1), "dinner")
+        assert split_slot_key(SlotKey(DINNER)) == (date(2026, 12, 1), "dinner")
 
     @pytest.mark.parametrize(
         "bad_key",
@@ -37,7 +41,10 @@ class TestSlotKey:
     )
     def test_形式が正しくないキーはエラー(self, bad_key):
         with pytest.raises(ValueError):
-            split_slot_key(bad_key)
+            split_slot_key(SlotKey(bad_key))
+
+    def test_時間帯の型と一覧の値が一致する(self):
+        assert get_args(LunchOrDinner) == SLOT_TIMES_KINDS
 
 
 class TestDeadlineAndOpening:

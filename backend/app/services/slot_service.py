@@ -12,6 +12,7 @@ from app.domain.rules import (
     DEFAULT_MAX_SLOT_STAFF,
     SLOT_TIMES_KINDS,
     SUBMITABLE_DAYS,
+    SlotKey,
     build_slot_key,
     get_block_reason,
     split_slot_key,
@@ -97,7 +98,7 @@ def list_month_slots(connection: Connection, now: datetime, month: str) -> list[
     # ブロック: 枠ごとに、上限・確定人数・押せない理由を組み立てる
     slots: list[dict[str, Any]] = []
     for slot_key in all_slot_keys:
-        slot_date, slot_kind = split_slot_key(slot_key)
+        slot_date, slot_kind = split_slot_key(SlotKey(slot_key))
         confirmed_count = confirmed_counts.get(slot_key, 0)
         capacity = capacity_overrides.get(slot_key, DEFAULT_MAX_SLOT_STAFF)
         slots.append(
@@ -123,7 +124,7 @@ def set_slot_capacity(connection: Connection, slot_key: str, capacity: int) -> i
     """
     # ブロック: 枠のキーの形式を確認する（URLのパラメータは自動では検証されないため）
     try:
-        split_slot_key(slot_key)
+        split_slot_key(SlotKey(slot_key))
     except ValueError as error:
         raise DomainError(422, "invalid_slot_key", "枠のキーの形式が正しくありません") from error
 

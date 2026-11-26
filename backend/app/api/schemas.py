@@ -9,7 +9,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.domain.rules import split_slot_key
+from app.domain.rules import SlotKey, split_slot_key
 
 _TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -29,7 +29,7 @@ def _validate_slot_key(value: str) -> str:
     value: str 検証する文字列。
     戻り値: str 正しければそのまま返す。誤っていれば ValueError。
     """
-    split_slot_key(value)
+    split_slot_key(SlotKey(value))
     return value
 
 
