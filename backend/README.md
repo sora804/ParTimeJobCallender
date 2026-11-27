@@ -388,7 +388,7 @@ GET /slots?month=2026-11
 | `PATCH /admin/slots/{key}` | `slot_service.set_slot_capacity` | トランザクション内で確定人数を確認 → `capacities.upsert_capacity`。確定人数未満は 409 |
 | `GET/DELETE /admin/shifts` | `shift_service.list_all_shifts` / `cancel_shift_as_admin` | `shifts` |
 | `POST /admin/shifts` | `shift_service.add_shift_as_admin` | `users`（対象の確認）→ `submit_shift` |
-| `GET/POST/DELETE /admin/users` | `user_service.list_users` / `add_user` / `remove_user` | `users`（削除は連鎖で、その人の `sessions` と `shifts` も消える）。@gmail.com のみ、自分自身は削除不可 |
+| `GET/POST/DELETE /admin/users` | `user_service.list_users` / `add_user` / `remove_user` | `users`（削除は連鎖で、その人の `sessions` と `shifts` も消える）。@gmail.com のみ。店長・管理人は削除不可（管理できる人がいなくなるのを防ぐため。自分自身の削除もこれで防げる） |
 | `GET/POST/DELETE /admin/closed-days` | `closed_day_service.*` | `closed_days` |
 
 #### 7. 起動時

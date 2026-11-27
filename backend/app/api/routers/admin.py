@@ -104,22 +104,19 @@ def add_user(body: UserCreate, connection: Connection = Depends(get_connection))
     戻り値: UserOut 追加した利用者（201）。
     """
 
-    return user_service.add_user(connection, body.email, body.name, body.role)
+    new_user = user_service.SeedUser(email=body.email, name=body.name, role=body.role)
+    return user_service.add_user(connection, new_user)
 
 
 @router.delete("/users/{email}", status_code=204)
-def remove_user(
-    email: str,
-    connection: Connection = Depends(get_connection),
-    manager: dict[str, Any] = Depends(require_manager),
-) -> Response:
-    """許可リストから利用者を削除する。その人のセッションとシフトも消える。自分自身は削除できない。
+def remove_user(email: str, connection: Connection = Depends(get_connection)) -> Response:
+    """許可リストから利用者を削除する。その人のセッションとシフトも消える。店長・管理人は削除できない。
     \f
     email: str 削除するメールアドレス。
     戻り値: なし（204）。
     """
 
-    user_service.remove_user(connection, manager["email"], email)
+    user_service.remove_user(connection, email)
     return Response(status_code=204)
 
 

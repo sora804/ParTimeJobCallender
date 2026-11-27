@@ -10,8 +10,9 @@ from pathlib import Path
 import pytest
 
 from app.domain.errors import DomainError
-from app.domain.rules import JST
+from app.domain.rules import JST, SlotKey
 from app.infrastructure.database import Connection, connect, init_db
+from app.repositories import capacities as capacity_repository
 from app.repositories import users as user_repository
 from app.services import (
     auth_service,
@@ -162,6 +163,22 @@ class TestSlotService:
         target = next(slot for slot in slots if slot["slot_key"] == LUNCH)
         assert (target["confirmed_count"], target["blocked_reason"], target["date"]) == (1, None, date(2026, 11, 25))
 
+    def test_month_slots_reflect_changed_capacity(self, connection):
+        """上限を変更した枠だけ変更後の値になり、他の枠は初期値のまま。"""
+
+        slot_service.set_slot_capacity(connection, LUNCH, 5)
+        slots = slot_service.list_month_slots(connection, NOW, "2026-11")
+        capacities = {slot["slot_key"]: slot["capacity"] for slot in slots}
+        assert (capacities[LUNCH], capacities["2026-11-25-dinner"]) == (5, 3)
+
+    def test_capacity_overrides_accept_slot_key_list_tuple_and_empty(self, connection):
+        """上限の変更分の取得は、SlotKeyのリスト・タプル・空のどれでも受け取れる。"""
+
+        slot_service.set_slot_capacity(connection, LUNCH, 5)
+        assert capacity_repository.get_capacity_overrides(connection, [SlotKey(LUNCH)]) == {LUNCH: 5}
+        assert capacity_repository.get_capacity_overrides(connection, (LUNCH, "2026-11-25-dinner")) == {LUNCH: 5}
+        assert capacity_repository.get_capacity_overrides(connection, []) == {}
+
     def test_closed_dates_returned_as_set(self, connection):
         """営業しない日を集合で返す。"""
 
@@ -189,28 +206,48 @@ class TestUserService:
     def test_add_user_lowercases_email_and_rejects_duplicate(self, connection):
         """追加するとメールが小文字にそろい、重複は拒否される。"""
 
-        user = user_service.add_user(connection, "New@Gmail.com", "新人", "worker")
+        user = user_service.add_user(connection, user_service.SeedUser("New@Gmail.com", "新人", "worker"))
         assert user["email"] == "new@gmail.com"
         with pytest.raises(DomainError) as error:
-            user_service.add_user(connection, "NEW@gmail.com", "重複", "worker")
+            user_service.add_user(connection, user_service.SeedUser("NEW@gmail.com", "重複", "worker"))
         assert error.value.code == "user_exists"
+
+    def test_add_user_registers_name_and_role(self, connection):
+        """追加すると、渡した表示名とロールで登録される。"""
+
+        new_user = user_service.SeedUser(email="new@gmail.com", name="新店長", role="manager")
+        user = user_service.add_user(connection, new_user)
+        assert (user["name"], user["role"]) == ("新店長", "manager")
 
     def test_non_gmail_is_422(self, connection):
         """gmail以外は422。"""
 
         with pytest.raises(DomainError) as error:
-            user_service.add_user(connection, "x@example.com", "X", "worker")
+            user_service.add_user(connection, user_service.SeedUser("x@example.com", "X", "worker"))
         assert error.value.status_code == 422
 
-    def test_cannot_delete_self_but_can_delete_others(self, connection):
-        """自分自身は削除できず、他人は削除できる。"""
+    def test_cannot_delete_manager_even_if_another_manager_exists(self, connection):
+        """店長・管理人は、他にもいても削除できない。メールの大文字違いでも同じ。"""
+
+        user_service.add_user(connection, user_service.SeedUser("boss2@gmail.com", "副店長", "manager"))
+        for email in ["BOSS@gmail.com", "boss2@gmail.com"]:
+            with pytest.raises(DomainError) as error:
+                user_service.remove_user(connection, email)
+            assert (error.value.status_code, error.value.code) == (409, "cannot_delete_manager")
+            assert user_repository.get_user(connection, email.lower()) is not None
+
+    def test_can_delete_worker(self, connection):
+        """バイトは削除できる。"""
+
+        user_service.remove_user(connection, "A@gmail.com")
+        assert user_repository.get_user(connection, "a@gmail.com") is None
+
+    def test_delete_unknown_user_is_404(self, connection):
+        """いない利用者の削除は404。"""
 
         with pytest.raises(DomainError) as error:
-            user_service.remove_user(connection, "boss@gmail.com", "BOSS@gmail.com")
-        assert error.value.code == "cannot_delete_self"
-
-        user_service.remove_user(connection, "boss@gmail.com", "a@gmail.com")
-        assert user_repository.get_user(connection, "a@gmail.com") is None
+            user_service.remove_user(connection, "nobody@gmail.com")
+        assert (error.value.status_code, error.value.code) == (404, "user_not_found")
 
     def test_seed_does_not_overwrite_existing_user(self, connection):
         """初期登録は、既にいる人を上書きしない。"""

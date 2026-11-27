@@ -260,7 +260,6 @@ function ShiftsTab({ onError }: { onError: ReportError }) {
 // props: { onError: ReportError } 失敗を親に伝える関数。
 // 戻り値: JSX 追加フォームと、利用者の一覧。
 function UsersTab({ onError }: { onError: ReportError }) {
-  const { user: me } = useAuth();
   // ブロック: 利用者の一覧を取得する（追加・削除のあとは取得し直す）
   const { data: users, error: loadError, reload } = useFetch("admin-users", () => api.adminListUsers());
   const [email, setEmail] = useState("");
@@ -325,11 +324,11 @@ function UsersTab({ onError }: { onError: ReportError }) {
             {listedUser.name}　<span className="muted">{listedUser.email}</span>
             <span className="badge">{listedUser.role === "manager" ? "店長・管理人" : "バイト"}</span>
           </span>
-          {/* ブロック: 自分自身は削除できないようにする（管理できる人がいなくなるのを防ぐ。サーバーも拒否する） */}
+          {/* ブロック: 店長・管理人は削除できないようにする（管理できる人がいなくなるのを防ぐ。サーバーも拒否する） */}
           <button
             type="button"
             className="button-danger"
-            disabled={listedUser.email === me?.email}
+            disabled={listedUser.role === "manager"}
             onClick={() => void removeUser(listedUser.email)}
           >
             削除

@@ -279,8 +279,9 @@ describe("許可リストタブ", () => {
     expect((screen.getByLabelText("メールアドレス（@gmail.com）") as HTMLInputElement).value).toBe("x@example.com");
   });
 
-  it("自分自身の削除ボタンは無効で、他の利用者は削除できる", async () => {
+  it("店長・管理人の削除ボタンは、自分以外の分も無効で、バイトは削除できる", async () => {
     const { routes, store } = adminRoutes();
+    store.users = [...store.users, { email: "boss2@gmail.com", name: "副店長", role: "manager", active: true }];
     const { calls } = await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
@@ -291,8 +292,8 @@ describe("許可リストタブ", () => {
     await openTab("許可リスト");
     await screen.findByText("sato.jiro@gmail.com");
     const deleteButtons = screen.getAllByRole("button", { name: "削除" }) as HTMLButtonElement[];
-    // 登録順: 田中(バイト)、店長 花子(自分)、佐藤
-    expect(deleteButtons.map((button) => button.disabled)).toEqual([false, true, false]);
+    // 登録順: 田中(バイト)、店長 花子(自分)、佐藤(バイト)、副店長(自分以外の店長・管理人)
+    expect(deleteButtons.map((button) => button.disabled)).toEqual([false, true, false, true]);
 
     store.users = store.users.filter((user) => user.email !== SATO.email);
     fireEvent.click(deleteButtons[2]);

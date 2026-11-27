@@ -190,11 +190,20 @@ class TestAdminUsers:
         assert WORKER not in emails
 
     def test_cannot_delete_self(self, manager):
-        """自分自身は削除できない。"""
+        """自分自身（店長・管理人）は削除できない。"""
 
         response = manager.delete(f"/admin/users/{MANAGER}")
         assert response.status_code == 409
-        assert response.json()["code"] == "cannot_delete_self"
+        assert response.json()["code"] == "cannot_delete_manager"
+
+    def test_cannot_delete_other_manager(self, manager):
+        """他の店長・管理人も削除できず、一覧に残る。"""
+
+        manager.post("/admin/users", json={"email": "boss2@gmail.com", "name": "副店長", "role": "manager"})
+        response = manager.delete("/admin/users/boss2@gmail.com")
+        assert response.status_code == 409
+        assert response.json()["code"] == "cannot_delete_manager"
+        assert "boss2@gmail.com" in [user["email"] for user in manager.get("/admin/users").json()]
 
     def test_delete_missing_user_is_404(self, manager):
         """存在しない利用者の削除は404。"""
