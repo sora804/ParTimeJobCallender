@@ -75,7 +75,7 @@ def submit_shift(
             now,
             slot_service.get_closed_dates(connection),
             shift_repository.count_shifts_in_slot(connection, slot_key),
-            slot_service.get_capacity(connection, slot_key),
+            slot_service.get_max_capacity(connection, slot_key),
         )
         is_ignorable = ignore_deadline and block_reason == REASON_AFTER_DEADLINE
         if block_reason is not None and not is_ignorable:

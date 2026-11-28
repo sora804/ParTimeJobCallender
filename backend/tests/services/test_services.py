@@ -133,9 +133,9 @@ class TestSlotService:
     def test_default_capacity_is_3_and_can_be_changed(self, connection):
         """上限の初期値は3で、変更が反映される。"""
 
-        assert slot_service.get_capacity(connection, LUNCH) == 3
+        assert slot_service.get_max_capacity(connection, LUNCH) == 3
         slot_service.set_slot_capacity(connection, LUNCH, 5)
-        assert slot_service.get_capacity(connection, LUNCH) == 5
+        assert slot_service.get_max_capacity(connection, LUNCH) == 5
 
     def test_capacity_cannot_go_below_confirmed(self, connection):
         """確定人数未満には下げられない。"""
@@ -145,7 +145,7 @@ class TestSlotService:
         with pytest.raises(DomainError) as error:
             slot_service.set_slot_capacity(connection, LUNCH, 1)
         assert error.value.code == "capacity_below_confirmed"
-        assert slot_service.get_capacity(connection, LUNCH) == 3
+        assert slot_service.get_max_capacity(connection, LUNCH) == 3
 
     def test_invalid_slot_key_is_422(self, connection):
         """枠のキーが不正なら422。"""
@@ -178,6 +178,43 @@ class TestSlotService:
         assert capacity_repository.get_capacity_overrides(connection, [SlotKey(LUNCH)]) == {LUNCH: 5}
         assert capacity_repository.get_capacity_overrides(connection, (LUNCH, "2026-11-25-dinner")) == {LUNCH: 5}
         assert capacity_repository.get_capacity_overrides(connection, []) == {}
+
+    def test_open_slot_keys_are_in_order_and_limited(self, connection):
+        """空き枠は日付順・ランチ→ディナーの順で、指定した件数まで返る。期限後の枠は含まない。"""
+
+        assert slot_service.find_open_slot_keys(connection, NOW, 3) == [
+            "2026-11-24-dinner",
+            "2026-11-25-lunch",
+            "2026-11-25-dinner",
+        ]
+
+    def test_open_slot_keys_skip_full_and_closed_day(self, connection):
+        """満員の枠と営業しない日は飛ばす。"""
+
+        slot_service.set_slot_capacity(connection, "2026-11-24-dinner", 0)
+        closed_day_service.add_closed_day(connection, date(2026, 11, 25), "臨時休業")
+        assert slot_service.find_open_slot_keys(connection, NOW, 2) == ["2026-11-26-lunch", "2026-11-26-dinner"]
+
+    def test_open_slot_keys_return_only_existing_when_fewer_than_max(self, connection):
+        """空きが指定より少なければ、7日後までの空き枠だけを返す。日曜は含まない。"""
+
+        open_keys = slot_service.find_open_slot_keys(connection, NOW, 100)
+        # 8日 × 2枠 = 16枠から、期限後の当日ランチ1枠と、日曜の2枠を除く
+        assert len(open_keys) == 13
+        assert open_keys[-1] == "2026-12-01-dinner"
+        assert not any(key.startswith("2026-11-29") for key in open_keys)
+
+    def test_open_slot_keys_with_zero_max_is_empty(self, connection):
+        """指定が0件なら空。"""
+
+        assert slot_service.find_open_slot_keys(connection, NOW, 0) == []
+
+    def test_is_open_slot_follows_capacity(self, connection):
+        """上限に空きがあればTrue、満員ならFalse。"""
+
+        assert slot_service._is_open_slot(connection, SlotKey(LUNCH), NOW, set()) is True
+        slot_service.set_slot_capacity(connection, LUNCH, 0)
+        assert slot_service._is_open_slot(connection, SlotKey(LUNCH), NOW, set()) is False
 
     def test_closed_dates_returned_as_set(self, connection):
         """営業しない日を集合で返す。"""

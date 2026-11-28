@@ -335,7 +335,7 @@ POST /shifts  {slot_key, start_time, end_time, note}
   │   ├─ _validate_time_order(start, end)                       … 終了が開始以前なら DomainError(422, invalid_time)
   │   └─ with infrastructure/database.py:immediate_transaction(connection):   ← BEGIN IMMEDIATE（書き込みロックを先に取る）
   │         ├─ repositories/shifts.py:has_shift(email, slot_key)               … 二重提出 → DomainError(409, already_submitted)
-  │         ├─ services/slot_service.py:get_closed_dates / get_capacity        … 営業しない日・上限（変更が無ければ初期値3）
+  │         ├─ services/slot_service.py:get_closed_dates / get_max_capacity    … 営業しない日・上限（変更が無ければ初期値3）
   │         ├─ repositories/shifts.py:count_shifts_in_slot(slot_key)           … 確定済み人数
   │         ├─ domain/rules.py:get_block_reason(slot_key, now, closed, count, capacity)
   │         │     日曜 → 営業しない日 → 受付前 → 期限後 → 満員 の順に判定。押せるなら None

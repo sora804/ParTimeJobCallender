@@ -23,15 +23,15 @@ from app.repositories import closed_days as closed_day_repository
 from app.repositories import shifts as shift_repository
 
 
-def get_capacity(connection: Connection, slot_key: str) -> int:
+def get_max_capacity(connection: Connection, slot_key: str) -> int:
     """枠の上限人数を返す関数。変更されていなければ初期値。
     connection: Connection DB接続。
     slot_key: str 枠のキー。
     戻り値: int 上限人数。
     """
 
-    overrides = capacity_repository.get_capacity_overrides(connection, [slot_key])
-    return overrides.get(slot_key, DEFAULT_MAX_SLOT_STAFF)
+    overFromDefault = capacity_repository.get_capacity_overrides(connection, [slot_key])
+    return overFromDefault.get(slot_key, DEFAULT_MAX_SLOT_STAFF)
 
 
 def get_closed_dates(connection: Connection) -> set[str]:
@@ -41,35 +41,50 @@ def get_closed_dates(connection: Connection) -> set[str]:
     """
 
     return {closed_day["date"] for closed_day in closed_day_repository.list_closed_days(connection)}
+    # todo:list_closed_day　はどの期間で取り出すか検討
 
 
-def find_open_slot_keys(connection: Connection, now: datetime, limit: int) -> list[str]:
+# todo:続き
+def _is_open_slot(connection: Connection, slot_key: SlotKey, now: datetime, closed_dates: set[str]) -> bool:
+    """枠が提出できる状態か判定する関数。
+    connection: Connection DB接続。
+    slot_key: SlotKey 調べる枠のキー。
+    now: datetime 現在時刻。
+    closed_dates: set[str] 営業しない日の集合。
+    戻り値: bool 提出できるならTrue。
+    """
+
+    # ブロック: 確定人数と上限人数を取得して、提出できない理由が無いか判定する
+    # todo:not good name below. so repair
+    block_reason = get_block_reason(
+        slot_key,
+        now,
+        closed_dates,
+        shift_repository.count_shifts_in_slot(connection, slot_key),
+        get_max_capacity(connection, slot_key),
+    )
+    return block_reason is None
+
+
+def find_open_slot_keys(connection: Connection, now: datetime, max_pull_item: int) -> list[SlotKey]:
     """今日から先で、空きのある枠を日付順に探す関数。満員で落ちた人へ別日を案内するために使う。
     connection: Connection DB接続。
     now: datetime 現在時刻。
-    limit: int 最大何件探すか。
-    戻り値: list[str] 空きのある枠のキー。
+    max_pull_item: int 最大何件探すか。
+    戻り値: list[SlotKey] 空きのある枠のキー。
     """
 
-    # ブロック: 受付開始の範囲（今日から7日先まで）を、日付順・ランチ→ディナーの順に調べる
+    # ブロック: 受付開始の範囲（今日から7日先まで）の枠を、日付順・ランチ→ディナーの順に作る
+    candidate_keys = [
+        build_slot_key(now.date() + timedelta(days=day_offset), slot_kind)
+        for day_offset in range(SUBMITABLE_DAYS + 1)
+        for slot_kind in SLOT_TIMES_KINDS
+    ]
+
+    # ブロック: 空いている枠に絞って、先頭から必要な件数を返す
     closed_dates = get_closed_dates(connection)
-    found: list[str] = []
-    for day_offset in range(SUBMITABLE_DAYS + 1):
-        slot_date: date = now.date() + timedelta(days=day_offset)
-        for slot_kind in SLOT_TIMES_KINDS:
-            slot_key = build_slot_key(slot_date, slot_kind)
-            block_reason = get_block_reason(
-                slot_key,
-                now,
-                closed_dates,
-                shift_repository.count_shifts_in_slot(connection, slot_key),
-                get_capacity(connection, slot_key),
-            )
-            if block_reason is None:
-                found.append(slot_key)
-                if len(found) >= limit:
-                    return found
-    return found
+    pulled_item_keys = [key for key in candidate_keys if _is_open_slot(connection, key, now, closed_dates)]
+    return pulled_item_keys[:max_pull_item]
 
 
 def list_month_slots(connection: Connection, now: datetime, month: str) -> list[dict[str, Any]]:
