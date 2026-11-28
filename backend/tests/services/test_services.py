@@ -212,9 +212,48 @@ class TestSlotService:
     def test_is_open_slot_follows_capacity(self, connection):
         """上限に空きがあればTrue、満員ならFalse。"""
 
-        assert slot_service._is_open_slot(connection, SlotKey(LUNCH), NOW, set()) is True
+        condition = slot_service.SubmitCondition(now=NOW, closed_dates=set())
+        assert slot_service._is_open_slot(connection, SlotKey(LUNCH), condition) is True
         slot_service.set_slot_capacity(connection, LUNCH, 0)
-        assert slot_service._is_open_slot(connection, SlotKey(LUNCH), NOW, set()) is False
+        assert slot_service._is_open_slot(connection, SlotKey(LUNCH), condition) is False
+
+    def test_is_open_slot_is_false_on_closed_date(self, connection):
+        """判定条件の営業しない日に当たる枠はFalse。"""
+
+        condition = slot_service.SubmitCondition(now=NOW, closed_dates={"2026-11-25"})
+        assert slot_service._is_open_slot(connection, SlotKey(LUNCH), condition) is False
+
+    def test_month_slot_keys_cover_every_day_in_order(self):
+        """月の枠のキーは、初日から末日まで、日付順・ランチ→ディナー順に並ぶ。"""
+
+        slot_keys = slot_service._build_month_slot_keys(date(2026, 11, 1), 30)
+        assert len(slot_keys) == 60
+        assert slot_keys[:3] == ["2026-11-01-lunch", "2026-11-01-dinner", "2026-11-02-lunch"]
+        assert slot_keys[-1] == "2026-11-30-dinner"
+
+    def test_count_confirmed_by_slot_key_counts_only_in_range(self, connection):
+        """期間内のシフトを枠ごとに数える。終わりの日は含まず、シフトが無い枠は0。"""
+
+        submit(connection, "a@gmail.com")
+        counts = slot_service._count_confirmed_by_slot_key(connection, date(2026, 11, 1), date(2026, 12, 1))
+        assert (counts[LUNCH], counts["2026-11-25-dinner"]) == (1, 0)
+        assert not slot_service._count_confirmed_by_slot_key(connection, date(2026, 11, 1), date(2026, 11, 25))
+
+    def test_slot_info_contains_values_and_block_reason(self):
+        """枠の情報は渡した値と日付・種類を含み、満員なら押せない理由が入る。"""
+
+        condition = slot_service.SubmitCondition(now=NOW, closed_dates=set())
+        open_info = slot_service._build_slot_info(SlotKey(LUNCH), 1, 3, condition)
+        full_info = slot_service._build_slot_info(SlotKey(LUNCH), 3, 3, condition)
+        assert open_info == {
+            "slot_key": LUNCH,
+            "date": date(2026, 11, 25),
+            "kind": "lunch",
+            "capacity": 3,
+            "confirmed_count": 1,
+            "blocked_reason": None,
+        }
+        assert full_info["blocked_reason"] is not None
 
     def test_closed_dates_returned_as_set(self, connection):
         """営業しない日を集合で返す。"""

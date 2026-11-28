@@ -4,8 +4,9 @@
 """
 
 import calendar
+from collections import Counter
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.domain.errors import DomainError
 from app.domain.rules import (
@@ -44,13 +45,19 @@ def get_closed_dates(connection: Connection) -> set[str]:
     # todo:list_closed_day　はどの期間で取り出すか検討
 
 
+# どの枠にも共通する、提出できるかの判定条件。
+# なぜまとめる: _is_open_slot の引数を減らし、枠ごとに変わる値（slot_key）と共通の値を分けて読めるようにするため。
+class SubmitCondition(NamedTuple):
+    now: datetime
+    closed_dates: set[str]
+
+
 # todo:続き
-def _is_open_slot(connection: Connection, slot_key: SlotKey, now: datetime, closed_dates: set[str]) -> bool:
+def _is_open_slot(connection: Connection, slot_key: SlotKey, condition: SubmitCondition) -> bool:
     """枠が提出できる状態か判定する関数。
     connection: Connection DB接続。
     slot_key: SlotKey 調べる枠のキー。
-    now: datetime 現在時刻。
-    closed_dates: set[str] 営業しない日の集合。
+    condition: SubmitCondition 現在時刻と、営業しない日の集合。
     戻り値: bool 提出できるならTrue。
     """
 
@@ -58,8 +65,8 @@ def _is_open_slot(connection: Connection, slot_key: SlotKey, now: datetime, clos
     # todo:not good name below. so repair
     block_reason = get_block_reason(
         slot_key,
-        now,
-        closed_dates,
+        condition.now,
+        condition.closed_dates,
         shift_repository.count_shifts_in_slot(connection, slot_key),
         get_max_capacity(connection, slot_key),
     )
@@ -82,9 +89,60 @@ def find_open_slot_keys(connection: Connection, now: datetime, max_pull_item: in
     ]
 
     # ブロック: 空いている枠に絞って、先頭から必要な件数を返す
-    closed_dates = get_closed_dates(connection)
-    pulled_item_keys = [key for key in candidate_keys if _is_open_slot(connection, key, now, closed_dates)]
+    condition = SubmitCondition(now=now, closed_dates=get_closed_dates(connection))
+    pulled_item_keys = [key for key in candidate_keys if _is_open_slot(connection, key, condition)]
     return pulled_item_keys[:max_pull_item]
+
+
+def _build_month_slot_keys(first_date: date, last_day: int) -> list[SlotKey]:
+    """月の全日 × ランチ・ディナーの枠のキーを作る関数。
+    first_date: date 月の初日。
+    last_day: int 月の日数。
+    戻り値: list[SlotKey] 日付順・ランチ→ディナー順の枠のキー。
+    """
+
+    # ブロック: 初日から1日ずつ進めて、日ごとに各枠のキーを作る
+    return [
+        build_slot_key(first_date + timedelta(days=offset), slot_kind)
+        for offset in range(last_day)
+        for slot_kind in SLOT_TIMES_KINDS
+    ]
+
+
+def _count_confirmed_by_slot_key(connection: Connection, first_date: date, next_month_first: date) -> Counter[str]:
+    """期間内の確定人数を、枠ごとに数える関数。
+    connection: Connection DB接続。
+    first_date: date 期間の初日（含む）。
+    next_month_first: date 期間の終わりの翌日（含まない）。
+    戻り値: Counter[str] 枠のキーごとの確定人数。シフトが無い枠のキーを引くと0。
+    """
+
+    # ブロック: 期間内のシフトをまとめて取得して、枠のキーごとに数える
+    shifts = shift_repository.list_shifts_in_range(connection, first_date.isoformat(), next_month_first.isoformat())
+    return Counter(shift["slot_key"] for shift in shifts)
+
+
+def _build_slot_info(
+    slot_key: SlotKey, confirmed_count: int, capacity: int, condition: SubmitCondition
+) -> dict[str, Any]:
+    """枠1つ分の表示用の情報を組み立てる関数。
+    slot_key: SlotKey 枠のキー。
+    confirmed_count: int 確定人数。
+    capacity: int 上限人数。
+    condition: SubmitCondition 現在時刻と、営業しない日の集合。
+    戻り値: dict 枠のキー・日付・種類・上限・確定人数・押せない理由。
+    """
+
+    # ブロック: 枠のキーを日付と種類に分け、押せない理由を判定して辞書にする
+    slot_date, slot_kind = split_slot_key(slot_key)
+    return {
+        "slot_key": slot_key,
+        "date": slot_date,
+        "kind": slot_kind,
+        "capacity": capacity,
+        "confirmed_count": confirmed_count,
+        "blocked_reason": get_block_reason(slot_key, condition.now, condition.closed_dates, confirmed_count, capacity),
+    }
 
 
 def list_month_slots(connection: Connection, now: datetime, month: str) -> list[dict[str, Any]]:
@@ -96,41 +154,28 @@ def list_month_slots(connection: Connection, now: datetime, month: str) -> list[
     戻り値: list[dict] その月の全日 × ランチ・ディナーの枠。
     """
 
-    # ブロック: 月の範囲と、その月のシフト・営業しない日・上限の変更をまとめて取得する（枠ごとにDBへ行かない）
+    # ブロック: 月の範囲と、その月の枠のキーを作る
     year, month_number = int(month[:4]), int(month[5:])
     last_day = calendar.monthrange(year, month_number)[1]
     first_date = date(year, month_number, 1)
     next_month_first = first_date + timedelta(days=last_day)
-    shifts = shift_repository.list_shifts_in_range(connection, first_date.isoformat(), next_month_first.isoformat())
-    confirmed_counts: dict[str, int] = {}
-    for shift in shifts:
-        confirmed_counts[shift["slot_key"]] = confirmed_counts.get(shift["slot_key"], 0) + 1
-    closed_dates = get_closed_dates(connection)
+    all_slot_keys = _build_month_slot_keys(first_date, last_day)
 
-    all_slot_keys = [
-        build_slot_key(first_date + timedelta(days=offset), slot_kind)
-        for offset in range(last_day)
-        for slot_kind in SLOT_TIMES_KINDS
-    ]
+    # ブロック: 判定に使う確定人数・営業しない日・上限の変更をまとめて取得する（枠ごとにDBへ行かない）
+    confirmed_counts = _count_confirmed_by_slot_key(connection, first_date, next_month_first)
+    condition = SubmitCondition(now=now, closed_dates=get_closed_dates(connection))
     capacity_overrides = capacity_repository.get_capacity_overrides(connection, all_slot_keys)
 
-    # ブロック: 枠ごとに、上限・確定人数・押せない理由を組み立てる
-    slots: list[dict[str, Any]] = []
-    for slot_key in all_slot_keys:
-        slot_date, slot_kind = split_slot_key(slot_key)
-        confirmed_count = confirmed_counts.get(slot_key, 0)
-        capacity = capacity_overrides.get(slot_key, DEFAULT_MAX_SLOT_STAFF)
-        slots.append(
-            {
-                "slot_key": slot_key,
-                "date": slot_date,
-                "kind": slot_kind,
-                "capacity": capacity,
-                "confirmed_count": confirmed_count,
-                "blocked_reason": get_block_reason(slot_key, now, closed_dates, confirmed_count, capacity),
-            }
+    # ブロック: 枠ごとの情報を組み立てて返す
+    return [
+        _build_slot_info(
+            slot_key,
+            confirmed_counts[slot_key],
+            capacity_overrides.get(slot_key, DEFAULT_MAX_SLOT_STAFF),
+            condition,
         )
-    return slots
+        for slot_key in all_slot_keys
+    ]
 
 
 def set_slot_capacity(connection: Connection, slot_key: str, capacity: int) -> int:

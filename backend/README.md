@@ -371,10 +371,10 @@ PATCH /shifts/{id}  /  DELETE /shifts/{id}
 GET /slots?month=2026-11
   ▼ api/routers/shifts.py:list_slots   … month は正規表現で形式を検証
   ▼ services/slot_service.py:list_month_slots(connection, now, month)
-  │   ├─ repositories/shifts.py:list_shifts_in_range(月初, 翌月初)    … その月のシフトを1回で取得し、枠ごとに数える
+  │   ├─ repositories/shifts.py:list_shifts_in_range(月初, 翌月初)    … その月のシフトを1回で取得し、_count_confirmed_by_slot_key で枠ごとに数える
   │   ├─ get_closed_dates(connection)                                  … 営業しない日
   │   ├─ repositories/capacities.py:get_capacity_overrides(全枠のキー)  … 上限の変更分を1回で取得
-  │   └─ 枠ごとに domain/rules.py:get_block_reason(...)                 … 押せない理由（押せるなら null）
+  │   └─ 枠ごとに _build_slot_info → domain/rules.py:get_block_reason(...) … 押せない理由（押せるなら null）
   ▼ list[SlotOut]（slot_key, date, kind, capacity, confirmed_count, blocked_reason）
 ```
 
