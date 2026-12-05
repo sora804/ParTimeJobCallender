@@ -40,12 +40,12 @@ jobs:
     steps:
       # なぜpersist-credentials: false: トークンを.git/configに残さず、後続のnpm ci等のスクリプトから読まれる経路を断つため。
       # このジョブはpushしないので、認証情報を残す必要がない。
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # なぜuv: プロジェクトがuvで管理されており、uv.lockで依存を固定できるため。
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -77,13 +77,13 @@ jobs:
     steps:
       # なぜpersist-credentials: false: トークンを.git/configに残さず、後続のnpm ci等のスクリプトから読まれる経路を断つため。
       # このジョブはpushしないので、認証情報を残す必要がない。
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # なぜ存在確認も--if-presentも置かない: frontend/はNext.jsで作成済みで、lint・test・buildも定義済みのため。
       # package.jsonやスクリプトが消えたときは、スキップして緑にせず、失敗させて気づけるようにする(backendのテスト0件を許さない方針と同じ)。
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -112,11 +112,11 @@ jobs:
     steps:
       # なぜpersist-credentials: false: トークンを.git/configに残さず、後続のnpm ci等のスクリプトから読まれる経路を断つため。
       # このジョブはpushしないので、認証情報を残す必要がない。
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       # uv.lockの固定版を書き出し、pip-auditで既知の脆弱性と照合する。
       # --no-deps/--disable-pip: 依存解決はuv.lock済みなので、pip-audit側で再解決させない(版のずれ防止)。
@@ -126,7 +126,7 @@ jobs:
           uv export --frozen --no-hashes --no-emit-project > "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/requirements.txt"
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -149,7 +149,7 @@ jobs:
       contents: write
     steps:
       # このジョブはpushするため、認証情報を残す(既定)。ビルドや依存インストールは行わない。
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
