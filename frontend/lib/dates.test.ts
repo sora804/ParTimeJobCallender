@@ -6,10 +6,14 @@ import {
   addDays,
   calculateWorkHours,
   formatDateKey,
+  formatMonthKey,
   getMonthGridDates,
   getWeekDatesMondayToSaturday,
   getWeekdayLabel,
   isSunday,
+  listDateKeysFrom,
+  listVisibleMonthKeys,
+  padTwoDigits,
   parseDateKey,
 } from "./dates";
 
@@ -97,5 +101,37 @@ describe("calculateWorkHours", () => {
   it("終了が開始以前なら0を返す", () => {
     expect(calculateWorkHours("15:00", "11:00")).toBe(0);
     expect(calculateWorkHours("11:00", "11:00")).toBe(0);
+  });
+});
+
+describe("formatMonthKey / padTwoDigits", () => {
+  it("月を0埋めした月キーにする", () => {
+    expect(formatMonthKey(new Date(2026, 0, 5))).toBe("2026-01");
+    expect(formatMonthKey(new Date(2026, 11, 31))).toBe("2026-12");
+  });
+
+  it("1桁は0埋めし、2桁はそのまま", () => {
+    expect(padTwoDigits(5)).toBe("05");
+    expect(padTwoDigits(12)).toBe("12");
+  });
+});
+
+describe("listVisibleMonthKeys", () => {
+  it("前後の月の日付が見える月は、その月も含める", () => {
+    expect(listVisibleMonthKeys(new Date(2026, 11, 1))).toEqual(["2026-11", "2026-12", "2027-01"]);
+  });
+
+  it("1か月だけで収まるなら、その月だけを返す", () => {
+    expect(listVisibleMonthKeys(new Date(2026, 1, 1))).toEqual(["2026-02"]);
+  });
+});
+
+describe("listDateKeysFrom", () => {
+  it("指定した日から、月をまたいで日数分の日付キーを並べる", () => {
+    expect(listDateKeysFrom(new Date(2026, 10, 29), 3)).toEqual(["2026-11-29", "2026-11-30", "2026-12-01"]);
+  });
+
+  it("0日分なら空", () => {
+    expect(listDateKeysFrom(new Date(2026, 10, 29), 0)).toEqual([]);
   });
 });

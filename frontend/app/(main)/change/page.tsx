@@ -4,77 +4,59 @@
 // 提出期限後はボタンを無効にする（表示のため。実際に拒否するのはサーバーで、期限後の操作は 409 deadline_passed になる）。
 
 import { useState } from "react";
-import { api, describeError } from "@/lib/api";
-import { formatSlotLabel } from "@/lib/format";
-import { useFetch } from "@/lib/useFetch";
+import { ShiftTimeFields } from "@/components/ShiftTimeFields";
+import { api } from "@/lib/api";
+import { formatDateTimeLabel, formatSlotLabel } from "@/lib/format";
 import { getSubmissionDeadline, isPastSubmissionDeadline } from "@/lib/rules";
-import type { Shift } from "@/lib/types";
+import { sortShiftsBySlot } from "@/lib/shifts";
+import type { Shift, ShiftTimes } from "@/lib/types";
+import { useApiAction } from "@/lib/useApiAction";
+import { useFetch } from "@/lib/useFetch";
 
-// 日時を "M/D HH:MM" の文字列にする関数。
-// date: Date 対象の日時。
-// 戻り値: string 表示用の文字列。
-function formatDeadline(date: Date): string {
-  const hour = String(date.getHours()).padStart(2, "0");
-  const minute = String(date.getMinutes()).padStart(2, "0");
-  return `${date.getMonth() + 1}/${date.getDate()} ${hour}:${minute}`;
-}
+/** 編集を始める前の、入力欄の値。 */
+const EMPTY_TIMES: ShiftTimes = { start_time: "", end_time: "", note: "" };
 
+// シフト変更画面を表示するコンポーネント。
+// 戻り値: JSX 自分のシフトの一覧と、それぞれの変更・キャンセルの操作。
 export default function ChangePage() {
-  // ブロック: 一覧と、編集中のシフト・入力・メッセージの状態
+  // ブロック: 編集中のシフト・入力・メッセージの状態
   const [editingShiftId, setEditingShiftId] = useState<number | null>(null);
-  const [startTime, setStartTime] = useState("");
-  const [endTime, setEndTime] = useState("");
-  const [note, setNote] = useState("");
+  const [times, setTimes] = useState<ShiftTimes>(EMPTY_TIMES);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [isBusy, setIsBusy] = useState(false);
+  const { isBusy, runAction } = useApiAction(setActionError);
 
   // ブロック: 自分のシフト一覧をサーバーから取得する（変更・キャンセルのあとは取得し直す）
   const { data: shifts, error: loadError, reload: reloadShifts } = useFetch("my-shifts", () => api.listMyShifts());
   const errorMessage = actionError ?? loadError;
-
   const now = new Date();
-  const myShifts = [...(shifts ?? [])].sort((a, b) => a.slot_key.localeCompare(b.slot_key));
+  const myShifts = sortShiftsBySlot(shifts ?? []);
 
   // 編集を始める関数。現在の値を入力欄に入れる。
   // shift: Shift 編集するシフト。
   const startEditing = (shift: Shift): void => {
     setEditingShiftId(shift.id);
-    setStartTime(shift.start_time);
-    setEndTime(shift.end_time);
-    setNote(shift.note);
+    setTimes({ start_time: shift.start_time, end_time: shift.end_time, note: shift.note });
     setActionError(null);
   };
 
-  // 変更を保存する関数。失敗したらメッセージを出して、編集欄は開いたままにする。
+  // 変更を保存する関数。成功したら編集欄を閉じ、失敗したらメッセージを出して編集欄は開いたままにする。
   // shiftId: number 保存するシフトのID。
   const saveEditing = async (shiftId: number): Promise<void> => {
-    setIsBusy(true);
-    try {
-      await api.updateShift(shiftId, { start_time: startTime, end_time: endTime, note });
+    await runAction(async () => {
+      await api.updateShift(shiftId, times);
       setEditingShiftId(null);
-      setActionError(null);
       reloadShifts();
-    } catch (error) {
-      setActionError(describeError(error));
-    } finally {
-      setIsBusy(false);
-    }
+    });
   };
 
-  // キャンセルを確認してから実行する関数。
+  // キャンセルを確認してから実行する関数。確認でやめたら何もしない。
   // shiftId: number キャンセルするシフトのID。
   const confirmAndCancel = async (shiftId: number): Promise<void> => {
     if (!window.confirm("このシフトをキャンセルします。よろしいですか？")) return;
-    setIsBusy(true);
-    try {
+    await runAction(async () => {
       await api.cancelShift(shiftId);
-      setActionError(null);
       reloadShifts();
-    } catch (error) {
-      setActionError(describeError(error));
-    } finally {
-      setIsBusy(false);
-    }
+    });
   };
 
   return (
@@ -87,13 +69,13 @@ export default function ChangePage() {
 
       {myShifts.map((shift) => {
         const isLocked = isPastSubmissionDeadline(shift.slot_key, now);
-        const isEditing = editingShiftId === shift.id;
         return (
           <div key={shift.id} className="card">
+            {/* ブロック: シフトの内容と提出期限 */}
             <div className="row-between">
               <strong>{formatSlotLabel(shift.slot_key)}</strong>
               <span className="badge">
-                {isLocked ? "期限後" : `期限 ${formatDeadline(getSubmissionDeadline(shift.slot_key))}`}
+                {isLocked ? "期限後" : `期限 ${formatDateTimeLabel(getSubmissionDeadline(shift.slot_key))}`}
               </span>
             </div>
             <div>
@@ -101,21 +83,11 @@ export default function ChangePage() {
               {shift.note && <span className="muted">　備考: {shift.note}</span>}
             </div>
 
-            {isEditing ? (
+            {/* ブロック: 編集中なら入力欄と保存、そうでなければ変更・キャンセルのボタン */}
+            {editingShiftId === shift.id ? (
               <>
-                <div className="row">
-                  <div style={{ flex: 1 }}>
-                    <label htmlFor={`start-${shift.id}`}>開始</label>
-                    <input id={`start-${shift.id}`} type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <label htmlFor={`end-${shift.id}`}>終了</label>
-                    <input id={`end-${shift.id}`} type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
-                  </div>
-                </div>
-                <label htmlFor={`note-${shift.id}`}>備考</label>
-                <textarea id={`note-${shift.id}`} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-                <div className="row" style={{ marginTop: 8 }}>
+                <ShiftTimeFields idPrefix={`shift-${shift.id}`} times={times} onChange={setTimes} />
+                <div className="row spaced-top-m">
                   <button type="button" disabled={isBusy} onClick={() => void saveEditing(shift.id)}>
                     保存
                   </button>
@@ -125,7 +97,7 @@ export default function ChangePage() {
                 </div>
               </>
             ) : (
-              <div className="row" style={{ marginTop: 8 }}>
+              <div className="row spaced-top-m">
                 <button type="button" disabled={isLocked || isBusy} onClick={() => startEditing(shift)}>
                   シフト変更
                 </button>

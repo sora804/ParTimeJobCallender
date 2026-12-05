@@ -39,6 +39,9 @@ export type ShiftInput = {
   note: string;
 };
 
+/** シフトの時間と備考。提出・変更の入力欄で使う。 */
+export type ShiftTimes = Pick<ShiftInput, "start_time" | "end_time" | "note">;
+
 /** 枠が押せない理由。 */
 export type BlockReason = "sunday" | "closed_day" | "before_open" | "after_deadline" | "full";
 

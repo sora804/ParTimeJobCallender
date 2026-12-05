@@ -9,6 +9,15 @@ import { GoogleLoginButton } from "@/components/GoogleLoginButton";
 import { ApiError, describeError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
+/** ログイン後に移動する画面のパス。 */
+const HOME_PATH = "/";
+/** 開発用ログインを有効にする、環境変数 NEXT_PUBLIC_DEV_LOGIN の値。 */
+const DEV_LOGIN_ENABLED_VALUE = "1";
+/** LINEのアプリ内ブラウザの User-Agent に含まれる文字列。 */
+const LINE_BROWSER_PATTERN = /\bLine\//i;
+/** ログインを拒否されたことを表す、サーバーのエラー種別。 */
+const LOGIN_DENIED_CODE = "login_denied";
+
 /** 開発用ログインで選べる利用者。バックエンドの開発用データ(SHIFT_SEED_DEV_DATA)と同じ。 */
 const DEV_LOGIN_USERS = [
   { label: "バイトとしてログイン", email: "tanaka.taro@gmail.com", isPrimary: true },
@@ -20,12 +29,32 @@ const DEV_LOGIN_USERS = [
 // error: unknown ログイン処理で起きたエラー。
 // 戻り値: string 画面に出す案内文。
 function describeLoginError(error: unknown): string {
-  if (error instanceof ApiError && error.code === "login_denied") {
+  if (error instanceof ApiError && error.code === LOGIN_DENIED_CODE) {
     return "ログインできませんでした。許可されている @gmail.com のアカウントか確認してください。心当たりがなければ、管理人に連絡してください。";
   }
   return describeError(error);
 }
 
+// 変化を知らせる必要の無い値のための、何もしない購読関数（useSyncExternalStore 用）。
+// 戻り値: () => void 購読をやめる関数（何もしない）。
+function subscribeNothing(): () => void {
+  return () => undefined;
+}
+
+// LINEのアプリ内ブラウザで開いているか判定する関数（ブラウザでの値）。
+// 戻り値: boolean LINEのアプリ内ブラウザなら true。
+function detectLineBrowser(): boolean {
+  return LINE_BROWSER_PATTERN.test(navigator.userAgent);
+}
+
+// サーバー側の描画での値を返す関数。サーバーには navigator が無いため、常に false。
+// 戻り値: boolean 常に false。
+function detectLineBrowserOnServer(): boolean {
+  return false;
+}
+
+// ログイン画面を表示するコンポーネント。ログイン済みならトップ画面へ進める。
+// 戻り値: JSX Googleログイン・開発用ログインのボタンと、失敗や案内の表示。
 export default function LoginPage() {
   const router = useRouter();
   const { user, status, notice, loginWithDevEmail, loginWithGoogle } = useAuth();
@@ -34,18 +63,14 @@ export default function LoginPage() {
   // LINEのアプリ内ブラウザか確認する（Googleがログインを拒否することがあるため、案内を出す）。
   // なぜ useSyncExternalStore: サーバー側の描画では navigator が無いため、サーバーでは false、ブラウザでは実際の値、
   // と描画の食い違いなく切り替えられる。
-  const isInLineBrowser = useSyncExternalStore(
-    () => () => undefined,
-    () => /\bLine\//i.test(navigator.userAgent),
-    () => false,
-  );
+  const isInLineBrowser = useSyncExternalStore(subscribeNothing, detectLineBrowser, detectLineBrowserOnServer);
 
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";
-  const isDevLoginEnabled = process.env.NEXT_PUBLIC_DEV_LOGIN === "1";
+  const isDevLoginEnabled = process.env.NEXT_PUBLIC_DEV_LOGIN === DEV_LOGIN_ENABLED_VALUE;
 
   // ブロック: ログイン済みなら、トップ画面へ進める
   useEffect(() => {
-    if (user) router.replace("/");
+    if (user) router.replace(HOME_PATH);
   }, [user, router]);
 
   // ログイン処理を実行し、失敗したら案内文を出す関数。

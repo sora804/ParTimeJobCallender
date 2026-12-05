@@ -4,7 +4,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { getCalendarCell } from "@/tests/helpers";
-import { MonthCalendar, type CalendarCellInfo } from "./MonthCalendar";
+import type { CalendarCellInfo } from "@/lib/slotDisplay";
+import { MonthCalendar } from "./MonthCalendar";
 
 const NOVEMBER_2026 = new Date(2026, 10, 15);
 

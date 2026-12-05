@@ -9,7 +9,7 @@ export default defineConfig({
     alias: [{ find: /^@\//, replacement: `${import.meta.dirname}/` }],
   },
   test: {
-    include: ["lib/**/*.test.{ts,tsx}", "components/**/*.test.tsx", "tests/**/*.test.tsx"],
+    include: ["lib/**/*.test.{ts,tsx}", "components/**/*.test.tsx", "tests/**/*.test.{ts,tsx}"],
     setupFiles: ["tests/setup.tsx"],
   },
 });

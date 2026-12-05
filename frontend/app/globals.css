@@ -383,3 +383,57 @@ th {
   gap: 8px;
   margin-top: 16px;
 }
+
+/* 画面ごとの小さな余白・幅。
+   なぜクラスにする: 数値をコンポーネントの style に直接書かず、名前で意味を表して1か所で調整できるようにするため。 */
+:root {
+  --space-xs: 4px;
+  --space-s: 6px;
+  --space-m: 8px;
+  --space-l: 12px;
+}
+
+/* 上の要素とのあいだを少し空ける（一覧の行・表） */
+.spaced-top-s {
+  margin-top: var(--space-s);
+}
+
+/* 上の要素とのあいだを空ける（ボタンの並び） */
+.spaced-top-m {
+  margin-top: var(--space-m);
+}
+
+/* 上の要素とのあいだを広めに空ける（ポップアップの中の区切り） */
+.spaced-top-l {
+  margin-top: var(--space-l);
+}
+
+/* 下の要素とのあいだを空ける（週の切り替え） */
+.spaced-bottom-m {
+  margin-bottom: var(--space-m);
+}
+
+/* 見出しと入力欄を近づける */
+.heading-tight {
+  margin-bottom: var(--space-xs);
+}
+
+/* 余白なしの見出し（ポップアップの見出し） */
+.heading-flush {
+  margin: 0;
+}
+
+/* 横並びの中で、残りの幅を分け合う（開始・終了の入力欄） */
+.fill-width {
+  flex: 1;
+}
+
+/* シフト表の、枠の種類の見出し列。「ディナー」が折り返さない幅にする */
+.schedule-kind-header {
+  width: 5.5em;
+}
+
+/* 上限人数の入力欄。2桁の数が収まる幅にする */
+.capacity-input {
+  width: 6em;
+}

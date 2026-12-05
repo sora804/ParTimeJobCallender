@@ -8,18 +8,15 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
+import { listVisibleNavItems } from "@/lib/navigation";
+import { ROLE_LABELS } from "@/lib/rules";
 
-type NavItem = { href: string; label: string; managerOnly?: boolean };
+/** ログイン画面のパス。未ログインのときと、ログアウトしたときに移動する。 */
+const LOGIN_PATH = "/login";
 
-const NAV_ITEMS: NavItem[] = [
-  { href: "/", label: "トップ" },
-  { href: "/submit", label: "シフト提出" },
-  { href: "/change", label: "シフト変更" },
-  { href: "/schedule", label: "シフト表" },
-  { href: "/income", label: "予想収入" },
-  { href: "/admin", label: "管理画面", managerOnly: true },
-];
-
+// ログイン後の画面の共通枠を表示するコンポーネント。
+// props: { children: ReactNode } 枠の中に表示する画面。
+// 戻り値: JSX ヘッダー（名前・ログアウト・メニュー）と画面。ログイン確認中は読み込み中、未ログインは何も出さない。
 export default function MainLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -28,7 +25,7 @@ export default function MainLayout({ children }: { children: ReactNode }) {
   // ブロック: ログイン確認が終わって未ログインなら、ログイン画面へ移動する
   useEffect(() => {
     if (status === "ready" && !user) {
-      router.replace("/login");
+      router.replace(LOGIN_PATH);
     }
   }, [status, user, router]);
 
@@ -40,32 +37,31 @@ export default function MainLayout({ children }: { children: ReactNode }) {
     return null;
   }
 
-  // ブロック: 店長・管理人でなければ管理画面のメニューを出さない
-  const visibleNavItems = NAV_ITEMS.filter((item) => !item.managerOnly || user.role === "manager");
+  // ログアウトして、ログイン画面へ移動する関数。
+  const logoutAndLeave = (): void => {
+    void logout().then(() => router.replace(LOGIN_PATH));
+  };
 
   return (
     <>
       <header className="app-header">
         <div className="app-header-inner">
+          {/* ブロック: アプリ名と、ログイン中の利用者・ログアウト */}
           <div className="app-header-top">
             <strong>シフト管理</strong>
             <div className="row">
               <span className="muted">
-                {user.name}（{user.role === "manager" ? "店長・管理人" : "バイト"}）
+                {user.name}（{ROLE_LABELS[user.role]}）
               </span>
-              <button
-                type="button"
-                className="button-secondary"
-                onClick={() => {
-                  void logout().then(() => router.replace("/login"));
-                }}
-              >
+              <button type="button" className="button-secondary" onClick={logoutAndLeave}>
                 ログアウト
               </button>
             </div>
           </div>
+
+          {/* ブロック: メニュー（店長・管理人でなければ管理画面を出さない） */}
           <nav className="nav">
-            {visibleNavItems.map((item) => (
+            {listVisibleNavItems(user.role).map((item) => (
               <Link key={item.href} href={item.href} className={pathname === item.href ? "is-current" : ""}>
                 {item.label}
               </Link>

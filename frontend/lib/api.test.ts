@@ -2,7 +2,7 @@
 // API通信の部品のテスト。リクエストの組み立てと、応答・エラーの扱いを確認する。
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { callsTo, fail, installFakeApi, noContent, ok } from "@/tests/fakeApi";
+import { callsTo, fail, installFakeApi, noContent, ok, withExtra } from "@/tests/fakeApi";
 import { api, ApiError, describeError, setUnauthorizedHandler } from "./api";
 
 afterEach(() => {
@@ -12,60 +12,36 @@ afterEach(() => {
 
 describe("リクエストの組み立て", () => {
   // 各API関数が、期待どおりのメソッド・パス・本文で呼ばれるかを確認する対応表。
-  const cases: [string, () => Promise<unknown>, string, unknown][] = [
-    ["me", () => api.me(), "GET /auth/me", undefined],
-    ["devLogin", () => api.devLogin("a@gmail.com"), "POST /auth/dev-login", { email: "a@gmail.com" }],
-    ["googleLogin", () => api.googleLogin("tok"), "POST /auth/google", { id_token: "tok" }],
-    ["logout", () => api.logout(), "POST /auth/logout", undefined],
-    [
-      "createShift",
-      () => api.createShift({ slot_key: "2026-11-25-lunch", start_time: "11:00", end_time: "15:00", note: "n" }),
-      "POST /shifts",
-      { slot_key: "2026-11-25-lunch", start_time: "11:00", end_time: "15:00", note: "n" },
-    ],
-    ["listMyShifts", () => api.listMyShifts(), "GET /shifts/me", undefined],
-    [
-      "updateShift",
-      () => api.updateShift(7, { start_time: "12:00", end_time: "14:00", note: "" }),
-      "PATCH /shifts/7",
-      { start_time: "12:00", end_time: "14:00", note: "" },
-    ],
-    ["cancelShift", () => api.cancelShift(7), "DELETE /shifts/7", undefined],
-    ["getIncome", () => api.getIncome(), "GET /income", undefined],
-    ["updateCapacity", () => api.updateCapacity("2026-11-25-lunch", 4), "PATCH /admin/slots/2026-11-25-lunch", { capacity: 4 }],
-    ["adminListShifts", () => api.adminListShifts(), "GET /admin/shifts", undefined],
-    ["adminCancelShift", () => api.adminCancelShift(3), "DELETE /admin/shifts/3", undefined],
-    [
-      "adminAddShift",
-      () =>
-        api.adminAddShift("a@gmail.com", {
+  // name: 関数名。call: 呼び出し。key: 期待する「メソッド パス」。expectedBody: 期待する本文。
+  const cases: { name: string; call: () => Promise<unknown>; key: string; expectedBody: unknown }[] = [
+    { name: "getCurrentUser", call: () => api.getCurrentUser(), key: "GET /auth/me", expectedBody: undefined },
+    { name: "loginWithDevEmail", call: () => api.loginWithDevEmail("a@gmail.com"), key: "POST /auth/dev-login", expectedBody: { email: "a@gmail.com" } },
+    { name: "loginWithGoogle", call: () => api.loginWithGoogle("tok"), key: "POST /auth/google", expectedBody: { id_token: "tok" } },
+    { name: "logout", call: () => api.logout(), key: "POST /auth/logout", expectedBody: undefined },
+    { name: "createShift", call: () => api.createShift({ slot_key: "2026-11-25-lunch", start_time: "11:00", end_time: "15:00", note: "n" }), key: "POST /shifts", expectedBody: { slot_key: "2026-11-25-lunch", start_time: "11:00", end_time: "15:00", note: "n" } },
+    { name: "listMyShifts", call: () => api.listMyShifts(), key: "GET /shifts/me", expectedBody: undefined },
+    { name: "updateShift", call: () => api.updateShift(7, { start_time: "12:00", end_time: "14:00", note: "" }), key: "PATCH /shifts/7", expectedBody: { start_time: "12:00", end_time: "14:00", note: "" } },
+    { name: "cancelShift", call: () => api.cancelShift(7), key: "DELETE /shifts/7", expectedBody: undefined },
+    { name: "getIncome", call: () => api.getIncome(), key: "GET /income", expectedBody: undefined },
+    { name: "updateCapacity", call: () => api.updateCapacity("2026-11-25-lunch", 4), key: "PATCH /admin/slots/2026-11-25-lunch", expectedBody: { capacity: 4 } },
+    { name: "listAllShifts", call: () => api.listAllShifts(), key: "GET /admin/shifts", expectedBody: undefined },
+    { name: "cancelShiftAsAdmin", call: () => api.cancelShiftAsAdmin(3), key: "DELETE /admin/shifts/3", expectedBody: undefined },
+    { name: "addShiftAsAdmin", call: () =>
+        api.addShiftAsAdmin("a@gmail.com", {
           slot_key: "2026-11-25-lunch",
           start_time: "11:00",
           end_time: "15:00",
           note: "手動追加",
-        }),
-      "POST /admin/shifts",
-      { slot_key: "2026-11-25-lunch", start_time: "11:00", end_time: "15:00", note: "手動追加", user_email: "a@gmail.com" },
-    ],
-    ["adminListUsers", () => api.adminListUsers(), "GET /admin/users", undefined],
-    [
-      "adminAddUser",
-      () => api.adminAddUser({ email: "a@gmail.com", name: "A", role: "worker" }),
-      "POST /admin/users",
-      { email: "a@gmail.com", name: "A", role: "worker" },
-    ],
-    ["adminRemoveUser", () => api.adminRemoveUser("a@gmail.com"), "DELETE /admin/users/a@gmail.com", undefined],
-    ["adminListClosedDays", () => api.adminListClosedDays(), "GET /admin/closed-days", undefined],
-    [
-      "adminAddClosedDay",
-      () => api.adminAddClosedDay({ date: "2026-12-31", reason: "年末" }),
-      "POST /admin/closed-days",
-      { date: "2026-12-31", reason: "年末" },
-    ],
-    ["adminRemoveClosedDay", () => api.adminRemoveClosedDay("2026-12-31"), "DELETE /admin/closed-days/2026-12-31", undefined],
+        }), key: "POST /admin/shifts", expectedBody: { slot_key: "2026-11-25-lunch", start_time: "11:00", end_time: "15:00", note: "手動追加", user_email: "a@gmail.com" } },
+    { name: "listUsers", call: () => api.listUsers(), key: "GET /admin/users", expectedBody: undefined },
+    { name: "addUser", call: () => api.addUser({ email: "a@gmail.com", name: "A", role: "worker" }), key: "POST /admin/users", expectedBody: { email: "a@gmail.com", name: "A", role: "worker" } },
+    { name: "removeUser", call: () => api.removeUser("a@gmail.com"), key: "DELETE /admin/users/a@gmail.com", expectedBody: undefined },
+    { name: "listClosedDays", call: () => api.listClosedDays(), key: "GET /admin/closed-days", expectedBody: undefined },
+    { name: "addClosedDay", call: () => api.addClosedDay({ date: "2026-12-31", reason: "年末" }), key: "POST /admin/closed-days", expectedBody: { date: "2026-12-31", reason: "年末" } },
+    { name: "removeClosedDay", call: () => api.removeClosedDay("2026-12-31"), key: "DELETE /admin/closed-days/2026-12-31", expectedBody: undefined },
   ];
 
-  it.each(cases)("%s は、正しいメソッド・パス・本文で /api に送る", async (_name, call, key, expectedBody) => {
+  it.each(cases)("$name は、正しいメソッド・パス・本文で /api に送る", async ({ call, key, expectedBody }) => {
     const fake = installFakeApi({ [key]: () => ok({}) });
     await call();
 
@@ -79,7 +55,7 @@ describe("リクエストの組み立て", () => {
       "DELETE /admin/users/a@gmail.com": () => noContent(),
       "PATCH /admin/slots/2026-11-25-lunch": () => ok({}),
     });
-    await api.adminRemoveUser("a@gmail.com");
+    await api.removeUser("a@gmail.com");
     await api.updateCapacity("2026-11-25-lunch", 4);
 
     expect(fake.calls[0].rawPath).toBe("/api/admin/users/a%40gmail.com");
@@ -119,10 +95,11 @@ describe("成功の応答", () => {
 describe("失敗の応答", () => {
   it("{code, message} を ApiError にして投げ、追加情報は extra に入る", async () => {
     installFakeApi({
-      "POST /shifts": () => fail(409, "slot_full", "すでに枠が埋まっていました", { alternatives: ["2026-11-26-lunch"] }),
+      "POST /shifts": () =>
+        withExtra(fail(409, "slot_full", "すでに枠が埋まっていました"), { alternatives: ["2026-11-26-lunch"] }),
     });
 
-    const error = await api.createShift({ slot_key: "x", start_time: "11:00", end_time: "15:00", note: "" }).catch((e) => e);
+    const error = await api.createShift({ slot_key: "x", start_time: "11:00", end_time: "15:00", note: "" }).catch((error) => error);
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(409);
@@ -133,7 +110,7 @@ describe("失敗の応答", () => {
 
   it("本文がJSONでないときも、ApiError（既定の説明）にそろえる", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Bad Gateway</html>", { status: 502 })));
-    const error = await api.getIncome().catch((e) => e);
+    const error = await api.getIncome().catch((error) => error);
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(502);
     expect(error.code).toBe("unknown_error");
@@ -142,7 +119,7 @@ describe("失敗の応答", () => {
 
   it("通信そのものに失敗したら、status=0 の network_error にする", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
-    const error = await api.getIncome().catch((e) => e);
+    const error = await api.getIncome().catch((error) => error);
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(0);
     expect(error.code).toBe("network_error");
@@ -167,7 +144,7 @@ describe("ログインが切れたとき（401）", () => {
     setUnauthorizedHandler(handler);
     installFakeApi({ "GET /auth/me": () => fail(401, "not_logged_in", "ログインしてください") });
 
-    await api.me().catch(() => undefined);
+    await api.getCurrentUser().catch(() => undefined);
 
     expect(handler).not.toHaveBeenCalled();
   });
@@ -202,5 +179,22 @@ describe("describeError", () => {
   it("それ以外のエラーには、汎用の説明を返す", () => {
     expect(describeError(new Error("内部の詳細"))).toContain("もう一度お試しください");
     expect(describeError("文字列")).not.toContain("文字列");
+  });
+});
+
+describe("ApiError", () => {
+  it("追加情報を付けなければ、extra は空", () => {
+    expect(new ApiError(409, "x", "説明です").extra).toEqual({});
+  });
+
+  it("withExtra で付けた追加情報が extra に入り、同じエラーが返る", () => {
+    const error = new ApiError(409, "slot_full", "満員です");
+    expect(error.withExtra({ alternatives: ["2026-11-26-lunch"] })).toBe(error);
+    expect(error.extra).toEqual({ alternatives: ["2026-11-26-lunch"] });
+  });
+
+  it("withExtra を2回呼ぶと合わさり、同じキーは後の値で上書きされる", () => {
+    const error = new ApiError(409, "x", "説明").withExtra({ reason: "sunday", note: "a" }).withExtra({ reason: "full" });
+    expect(error.extra).toEqual({ reason: "full", note: "a" });
   });
 });

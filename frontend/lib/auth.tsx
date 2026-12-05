@@ -37,9 +37,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     api
-      .me()
-      .then((me) => {
-        if (!cancelled) setUser(me);
+      .getCurrentUser()
+      .then((currentUser) => {
+        if (!cancelled) setUser(currentUser);
       })
       .catch(() => {
         // 401（未ログイン）も通信失敗も、画面上は「未ログイン」として扱いログイン画面へ進める
@@ -69,13 +69,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(loggedInUser);
   }, []);
 
+  // 開発用ログインをする関数。失敗したら ApiError を投げる。
+  // email: string ログインするメール。
   const loginWithDevEmail = useCallback(
-    async (email: string): Promise<void> => completeLogin(await api.devLogin(email)),
+    async (email: string): Promise<void> => completeLogin(await api.loginWithDevEmail(email)),
     [completeLogin],
   );
 
+  // Googleログインをする関数。失敗したら ApiError を投げる。
+  // idToken: string Googleから受け取ったIDトークン。
   const loginWithGoogle = useCallback(
-    async (idToken: string): Promise<void> => completeLogin(await api.googleLogin(idToken)),
+    async (idToken: string): Promise<void> => completeLogin(await api.loginWithGoogle(idToken)),
     [completeLogin],
   );
 

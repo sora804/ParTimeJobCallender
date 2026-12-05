@@ -25,6 +25,15 @@ type FetchResult<T> = {
   reload: () => void;
 };
 
+// 前回の結果のうち、同じ条件のデータだけを残す関数。
+// previous: FetchState<T> | null 前回の結果。
+// key: string 今の条件。
+// 戻り値: T | null 同じ条件で取得したデータ。違う条件・未取得なら null。
+function keepDataOfSameKey<T>(previous: FetchState<T> | null, key: string): T | null {
+  if (previous === null || previous.key !== key) return null;
+  return previous.data;
+}
+
 // APIからデータを取得するフック。
 // key: string 取得の条件を表す文字列。これが変わると取得し直す（例: "2026-11"）。
 // fetcher: () => Promise<T> 実際に取得する関数。
@@ -48,17 +57,15 @@ export function useFetch<T>(key: string, fetcher: () => Promise<T>): FetchResult
         if (!cancelled) setState({ key, data, error: null });
       })
       .catch((error) => {
-        if (!cancelled) setState((previous) => ({
-            key,
-            data: previous !== null && previous.key === key ? previous.data : null,
-            error: describeError(error),
-          }));
+        // 失敗しても、同じ条件で取得済みの結果があれば残す（取得し直しの失敗で、表示が消えないように）
+        if (!cancelled) setState((previous) => ({ key, data: keepDataOfSameKey(previous, key), error: describeError(error) }));
       });
     return () => {
       cancelled = true;
     };
   }, [key, reloadCount]);
 
+  // 同じ条件で取得し直す関数。回数を増やして、取得の effect をもう一度動かす。
   const reload = useCallback(() => setReloadCount((count) => count + 1), []);
 
   const isCurrent = state !== null && state.key === key;

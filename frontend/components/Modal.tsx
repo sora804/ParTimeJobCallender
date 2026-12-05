@@ -21,6 +21,8 @@ type ModalProps = {
 export function Modal({ title, onClose, children }: ModalProps) {
   // ブロック: Escキーで閉じる
   useEffect(() => {
+    // Escキーが押されたら閉じる関数。
+    // event: KeyboardEvent 押されたキーの情報。
     const closeOnEscape = (event: KeyboardEvent): void => {
       if (event.key === "Escape") onClose();
     };
@@ -48,7 +50,7 @@ export function Modal({ title, onClose, children }: ModalProps) {
         onClick={(event) => event.stopPropagation()}
       >
         <div className="row-between">
-          <h2 style={{ margin: 0 }}>{title}</h2>
+          <h2 className="heading-flush">{title}</h2>
           <button type="button" className="button-secondary" onClick={onClose}>
             閉じる
           </button>
