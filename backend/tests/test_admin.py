@@ -125,9 +125,9 @@ class TestAdminShifts:
     def test_cannot_add_on_sunday_or_closed_day(self, manager):
         """日曜と営業しない日には手動追加できない。"""
 
-        sunday = manager.post("/admin/shifts", json={**shift_body("2026-11-29-lunch"), "user_email": WORKER})
-        assert sunday.status_code == 409
-        assert sunday.json()["reason"] == "sunday"
+        sunday_response = manager.post("/admin/shifts", json={**shift_body("2026-11-29-lunch"), "user_email": WORKER})
+        assert sunday_response.status_code == 409
+        assert sunday_response.json()["reason"] == "sunday"
 
     def test_duplicate_add_is_409(self, manager):
         """二重の手動追加は409。"""

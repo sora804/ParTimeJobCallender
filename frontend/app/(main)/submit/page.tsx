@@ -8,6 +8,7 @@ import { useCallback, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { MonthCalendar, type CalendarCellInfo } from "@/components/MonthCalendar";
 import { api, ApiError, describeError } from "@/lib/api";
+import { getMonthGridDates } from "@/lib/dates";
 import { formatDateLabel, formatSlotLabel } from "@/lib/format";
 import { useFetch } from "@/lib/useFetch";
 import { BLOCK_REASON_LABELS, buildSlotKey, DEFAULT_TIMES, SLOT_KIND_LABELS, splitSlotKey } from "@/lib/rules";
@@ -25,6 +26,13 @@ function toMonthKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
+// カレンダーに表示される月キーを、重複なしで並べる関数。前後の月の日付が見えるので、1か月とは限らない。
+// monthDate: Date 表示する月の任意の日。
+// 戻り値: string[] ["2026-11", "2026-12"] のような月キー。
+function listVisibleMonthKeys(monthDate: Date): string[] {
+  return [...new Set(getMonthGridDates(monthDate).map(toMonthKey))];
+}
+
 export default function SubmitPage() {
   // ブロック: 画面の状態（表示月・枠の一覧・選択日・選択枠・入力・結果）
   const [monthDate, setMonthDate] = useState<Date>(() => new Date());
@@ -40,8 +48,11 @@ export default function SubmitPage() {
 
   const monthKey = toMonthKey(monthDate);
 
-  // ブロック: 表示する月の枠を、サーバーから取得する（月が変わると取得し直し、古い月の応答は捨てる）
-  const { data: slots, error: loadError, isLoading, reload: reloadSlots } = useFetch(monthKey, () => api.listSlots(monthKey));
+  // ブロック: カレンダーに見えている月すべての枠を、サーバーから取得する（月が変わると取得し直し、古い月の応答は捨てる）。
+  // なぜ表示中の月だけにしない: 見えている前後の月の日付が押せない扱いになり、月末は提出できる枠が出なくなるため。
+  const { data: slots, error: loadError, isLoading, reload: reloadSlots } = useFetch(monthKey, async () =>
+    (await Promise.all(listVisibleMonthKeys(monthDate).map((key) => api.listSlots(key)))).flat(),
+  );
 
   const slotByKey = new Map((slots ?? []).map((slot) => [slot.slot_key, slot]));
 
@@ -49,7 +60,7 @@ export default function SubmitPage() {
   // dateKey: string 日付キー。
   // 戻り値: CalendarCellInfo 押せる枠があるか、表示する行。
   const buildCellInfo = (dateKey: string): CalendarCellInfo => {
-    // ブロック: ランチ・ディナーそれぞれの状態を調べる（取得前や月外の日付は、押せない扱い）
+    // ブロック: ランチ・ディナーそれぞれの状態を調べる（枠の情報が無い日付は、押せない扱い）
     const lines: string[] = [];
     let hasOpenSlot = false;
     for (const slotKind of SLOT_KINDS) {
@@ -203,7 +214,7 @@ export default function SubmitPage() {
                 >
                   {SLOT_KIND_LABELS[slotKind]}
                   {slot === undefined
-                    ? "この月は表示範囲外です"
+                    ? "枠の情報がありません"
                     : slot.blocked_reason === null
                       ? `空きあり（${slot.confirmed_count}/${slot.capacity}人）`
                       : BLOCK_REASON_LABELS[slot.blocked_reason]}

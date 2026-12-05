@@ -1,20 +1,30 @@
 """セッションのテーブルの読み書き。業務ルールは判定しない。"""
 
+from typing import NamedTuple
+
 from app.infrastructure.database import Connection
 from app.repositories.base import Row, to_dict
 
 
-def insert_session(connection: Connection, token_hash: str, email: str, expires_at: str) -> None:
+# 保存するセッション1件分。
+# token_hash: str トークンのハッシュ（トークン本体は保存しない）。
+# email: str ログインした利用者。
+# expires_at: str 有効期限（ISO形式）。
+class SessionRecord(NamedTuple):
+    token_hash: str
+    email: str
+    expires_at: str
+
+
+def insert_session(connection: Connection, session: SessionRecord) -> None:
     """セッションを保存する関数。
     connection: Connection DB接続。
-    token_hash: str トークンのハッシュ。
-    email: str ログインした利用者。
-    expires_at: str 有効期限（ISO形式）。
+    session: SessionRecord 保存するセッション。
     """
 
     connection.execute(
         "INSERT INTO sessions (token_hash, email, expires_at) VALUES (?, ?, ?)",
-        (token_hash, email, expires_at),
+        (session.token_hash, session.email, session.expires_at),
     )
 
 

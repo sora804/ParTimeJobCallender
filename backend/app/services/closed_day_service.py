@@ -1,6 +1,7 @@
 """【サービス層】営業しない日の業務処理。日曜は常に休みなので、設定は不要。"""
 
 from datetime import date
+from http import HTTPStatus
 from typing import Any
 
 from app.domain.errors import DomainError
@@ -27,7 +28,7 @@ def add_closed_day(connection: Connection, closed_date: date, reason: str) -> di
 
     date_key = closed_date.isoformat()
     if any(day["date"] == date_key for day in closed_day_repository.list_closed_days(connection)):
-        raise DomainError(409, "closed_day_exists", "すでに設定されています")
+        raise DomainError(HTTPStatus.CONFLICT, "closed_day_exists", "すでに設定されています")
     closed_day_repository.insert_closed_day(connection, date_key, reason)
     return {"date": closed_date, "reason": reason}
 
@@ -40,4 +41,4 @@ def remove_closed_day(connection: Connection, closed_date: str) -> None:
     """
 
     if not closed_day_repository.delete_closed_day(connection, closed_date):
-        raise DomainError(404, "closed_day_not_found", "設定されていません")
+        raise DomainError(HTTPStatus.NOT_FOUND, "closed_day_not_found", "設定されていません")

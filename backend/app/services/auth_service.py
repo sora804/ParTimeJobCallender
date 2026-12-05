@@ -10,7 +10,8 @@ import hashlib
 import logging
 import secrets
 from datetime import datetime, timedelta
-from typing import Any
+from http import HTTPStatus
+from typing import Any, NamedTuple
 
 from app.domain.errors import DomainError
 from app.domain.rules import is_allowed_email, normalize_email
@@ -18,10 +19,35 @@ from app.infrastructure.database import Connection
 from app.infrastructure.google_id_token import GoogleVerifier
 from app.repositories import sessions as session_repository
 from app.repositories import users as user_repository
+from app.repositories.sessions import SessionRecord
+from app.services.request_context import RequestContext
 
 logger = logging.getLogger(__name__)
 
-GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
+# IDトークンの発行者として認める値。Google以外が発行したトークンを拒否するため。
+ALLOWED_GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
+# セッションのトークンの長さ（バイト）。推測されない十分な長さとして、secrets の推奨値の32バイトにする。
+SESSION_TOKEN_BYTES = 32
+
+
+# Googleログインに使う、自アプリ側の設定一式。
+# なぜまとめる: 検証関数とクライアントIDは必ず一緒に使うため。引数を減らし、渡し忘れを防ぐ。
+# verifier: GoogleVerifier IDトークンの検証関数（本番はGoogleの公開鍵で検証。テストでは偽物に差し替える）。
+# client_id: str 自アプリのGoogleクライアントID。空なら使えない。
+class GoogleClient(NamedTuple):
+    verifier: GoogleVerifier
+    client_id: str
+
+
+# ログインのしかたを決める設定一式。
+# なぜまとめる: どのログインも同じ設定を使うため。引数を減らし、設定の読み取りをAPI層の1か所にまとめる。
+# session_ttl_days: int セッションの有効期間（日）。
+# dev_login_enabled: bool 開発用ログインを許可するか。falseなら存在しないものとして扱う。
+# google_client: GoogleClient Googleログインの検証関数とクライアントID。
+class LoginPolicy(NamedTuple):
+    session_ttl_days: int
+    dev_login_enabled: bool
+    google_client: GoogleClient
 
 
 def hash_token(token: str) -> str:
@@ -33,7 +59,7 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def login_denied(reason: str, email: str | None = None) -> DomainError:
+def build_login_denied_error(reason: str, email: str | None = None) -> DomainError:
     """ログインを拒否する例外を作る関数。理由は細かく返さず、すべて同じ応答にする（docs/backend: 拒否時の扱い）。
     reason: str ログに残す理由（利用者には返さない）。
     email: str | None 試行されたメール（分かれば）。
@@ -41,141 +67,157 @@ def login_denied(reason: str, email: str | None = None) -> DomainError:
     """
 
     logger.warning("ログイン拒否: reason=%s email=%s", reason, email)
-    return DomainError(403, "login_denied", "利用できません")
+    return DomainError(HTTPStatus.FORBIDDEN, "login_denied", "利用できません")
 
 
-def create_session(connection: Connection, email: str, now: datetime, ttl_days: int) -> str:
+def create_session(context: RequestContext, email: str, ttl_days: int) -> str:
     """セッションを作ってトークンを返す関数。
-    connection: Connection DB接続。
+    context: RequestContext DB接続と現在時刻。
     email: str ログインした利用者のメール。
-    now: datetime 現在時刻。
     ttl_days: int 有効期間（日）。
     戻り値: str Cookieに入れるトークン（DBにはハッシュだけ保存する）。
     """
 
-    token = secrets.token_urlsafe(32)
-    expires_at = (now + timedelta(days=ttl_days)).isoformat()
-    session_repository.insert_session(connection, hash_token(token), email, expires_at)
+    token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
+    expires_at = (context.now + timedelta(days=ttl_days)).isoformat()
+    session_repository.insert_session(context.connection, SessionRecord(hash_token(token), email, expires_at))
     return token
 
 
-def login_with_dev_email(
-    connection: Connection, dev_login_enabled: bool, email: str, now: datetime, ttl_days: int
-) -> tuple[dict[str, Any], str]:
+def login_with_dev_email(context: RequestContext, policy: LoginPolicy, email: str) -> tuple[dict[str, Any], str]:
     """開発用ログイン。許可リストにいる有効な利用者なら、メールだけでセッションを発行する（Googleなし）。
     なぜ用意する: Googleのクライアントが未発行でも画面を動かせるように。設定で有効にした時だけ使え、本番では無効にする。
-    connection: Connection DB接続。
-    dev_login_enabled: bool 開発用ログインを許可する設定か。falseなら存在しないものとして扱う。
+    context: RequestContext DB接続と現在時刻。
+    policy: LoginPolicy 開発用ログインを許可するかと、セッションの有効期間。
     email: str ログインするメール。
-    now: datetime 現在時刻。
-    ttl_days: int セッションの有効期間（日）。
     戻り値: tuple[dict, str] ログインした利用者と、セッションのトークン。
     """
 
     # ブロック: 設定で無効なら、存在しないものとして扱う
-    if not dev_login_enabled:
-        raise DomainError(404, "not_found", "見つかりません")
+    if not policy.dev_login_enabled:
+        raise DomainError(HTTPStatus.NOT_FOUND, "not_found", "見つかりません")
 
     # ブロック: 許可リストにいる有効な利用者か確認する
     normalized_email = normalize_email(email)
-    user = user_repository.get_user(connection, normalized_email)
+    user = user_repository.get_user(context.connection, normalized_email)
     if user is None or not user["active"]:
-        raise login_denied("dev-login: 許可リスト外", normalized_email)
+        raise build_login_denied_error("dev-login: 許可リスト外", normalized_email)
 
     # ブロック: セッションを発行する
-    return user, create_session(connection, normalized_email, now, ttl_days)
+    return user, create_session(context, normalized_email, policy.session_ttl_days)
+
+
+def _validate_google_claims(claims: dict[str, Any]) -> tuple[str, str]:
+    """Googleのclaimsが、このアプリで使える内容か確認する関数。
+    確認の順: iss → メール確認済み → @gmail.com → subあり（backend/README.md「ログインの流れ」）。
+    claims: dict[str, Any] 検証済みのIDトークンの中身。
+    戻り値: tuple[str, str] 小文字にそろえたメールと、Googleのsub。使えなければ DomainError(403)。
+    """
+
+    # ブロック: メールは小文字にそろえて比較する
+    email = normalize_email(str(claims.get("email", "")))
+    google_sub = str(claims.get("sub", ""))
+
+    # ブロック: 1つずつ確認し、失敗したらすぐ拒否する
+    if claims.get("iss") not in ALLOWED_GOOGLE_ISSUERS:
+        raise build_login_denied_error("iss不正", email)
+    if claims.get("email_verified") is not True:
+        raise build_login_denied_error("メール未確認", email)
+    if not is_allowed_email(email):
+        raise build_login_denied_error("gmail以外", email)
+    if not google_sub:
+        raise build_login_denied_error("subなし", email)
+    return email, google_sub
+
+
+def _bind_google_sub(connection: Connection, user: dict[str, Any], google_sub: str) -> None:
+    """利用者にGoogleのsubを紐付ける関数。初回は保存し、以降は別のsubからのログインを拒否する。
+    なぜsubで照合: メールは変わりうるが、subは変わらないため。
+    connection: Connection DB接続。
+    user: dict[str, Any] 許可リストにいる利用者。
+    google_sub: str ログインしてきたGoogleのsub。
+    戻り値: なし。subが一致しなければ DomainError(403)。
+    """
+
+    # ブロック: 初回は紐付けて終わる
+    if user["google_sub"] is None:
+        user_repository.set_user_google_sub(connection, user["email"], google_sub)
+        return
+
+    # ブロック: 2回目以降は、紐付け済みのsubと一致するか確認する
+    if user["google_sub"] != google_sub:
+        raise build_login_denied_error("sub不一致", user["email"])
 
 
 def authorize_google_user(connection: Connection, claims: dict[str, Any]) -> dict[str, Any]:
     """Googleのclaimsを確認し、許可された利用者を返す関数。
-    流れ: iss → メール確認済み → @gmail.com → subあり → 許可リスト → sub紐付け（backend/README.md「ログインの流れ」）。
     connection: Connection DB接続。
     claims: dict[str, Any] 検証済みのIDトークンの中身。
     戻り値: dict 許可リストにいる有効な利用者。確認に失敗したら DomainError(403)。
     """
 
-    # ブロック: iss・メール確認済み・@gmail.com・sub の有無を確認する（メールは小文字にそろえて比較する）
-    email = normalize_email(str(claims.get("email", "")))
-    google_sub = str(claims.get("sub", ""))
-    if claims.get("iss") not in GOOGLE_ISSUERS:
-        raise login_denied("iss不正", email)
-    if claims.get("email_verified") is not True:
-        raise login_denied("メール未確認", email)
-    if not is_allowed_email(email):
-        raise login_denied("gmail以外", email)
-    if not google_sub:
-        raise login_denied("subなし", email)
+    # ブロック: claimsの内容を確認する
+    email, google_sub = _validate_google_claims(claims)
 
     # ブロック: 許可リストにいて有効か確認する
     user = user_repository.get_user(connection, email)
     if user is None or not user["active"]:
-        raise login_denied("許可リスト外", email)
+        raise build_login_denied_error("許可リスト外", email)
 
-    # ブロック: subを紐付ける（初回）。以降は、別のsubからのログインを拒否する
-    if user["google_sub"] is None:
-        user_repository.set_user_google_sub(connection, email, google_sub)
-    elif user["google_sub"] != google_sub:
-        raise login_denied("sub不一致", email)
+    # ブロック: subを紐付ける（初回）か、照合する（2回目以降）
+    _bind_google_sub(connection, user, google_sub)
     return user
 
 
-def login_with_google(
-    connection: Connection,
-    verifier: GoogleVerifier,
-    client_id: str,
-    id_token: str,
-    now: datetime,
-    ttl_days: int,
-) -> tuple[dict[str, Any], str]:
+def login_with_google(context: RequestContext, policy: LoginPolicy, id_token: str) -> tuple[dict[str, Any], str]:
     """Googleログイン。IDトークンを検証し、許可リストを確認してセッションを発行する。
-    connection: Connection DB接続。
-    verifier: GoogleVerifier IDトークンの検証関数（本番はGoogleの公開鍵で検証。テストでは偽物に差し替える）。
-    client_id: str 自アプリのGoogleクライアントID。空なら使えない。
+    context: RequestContext DB接続と現在時刻。
+    policy: LoginPolicy Googleの検証関数・クライアントIDと、セッションの有効期間。
     id_token: str フロントから受け取ったIDトークン。
-    now: datetime 現在時刻。
-    ttl_days: int セッションの有効期間（日）。
     戻り値: tuple[dict, str] ログインした利用者と、セッションのトークン。失敗はすべて同じ応答（403）。
     """
 
     # ブロック: クライアントIDが未設定ならGoogleログインは使えない
-    if not client_id:
-        raise login_denied("クライアントID未設定")
+    google_client = policy.google_client
+    if not google_client.client_id:
+        raise build_login_denied_error("クライアントID未設定")
 
     # ブロック: IDトークンを検証する（失敗の理由は利用者に返さない）
     try:
-        claims = verifier(id_token, client_id)
+        claims = google_client.verifier(id_token, google_client.client_id)
     except Exception as error:  # 署名不正・期限切れ・aud不一致・通信失敗など、どれも拒否に倒す
-        raise login_denied(f"トークン検証失敗: {type(error).__name__}") from error
+        raise build_login_denied_error(f"トークン検証失敗: {type(error).__name__}") from error
 
     # ブロック: メール・許可リスト・subを確認して、セッションを発行する
-    user = authorize_google_user(connection, claims)
-    return user, create_session(connection, user["email"], now, ttl_days)
+    user = authorize_google_user(context.connection, claims)
+    return user, create_session(context, user["email"], policy.session_ttl_days)
 
 
-def authenticate_session(connection: Connection, token: str | None, now: datetime) -> dict[str, Any]:
+def authenticate_session(context: RequestContext, token: str | None) -> dict[str, Any]:
     """セッションのトークンから、ログイン中の利用者を取り出す関数。全APIの入口で使う。
     なぜ毎回DBを見る: ロール変更や許可リストからの削除を、次のリクエストから反映するため。
-    connection: Connection DB接続。
+    context: RequestContext DB接続と現在時刻。
     token: str | None Cookieから取り出したトークン。無ければ None。
-    now: datetime 現在時刻。
     戻り値: dict ログイン中の利用者。未ログイン・期限切れ・無効化済みなら DomainError。
     """
 
     # ブロック: トークンからセッションを探す
     if not token:
-        raise DomainError(401, "not_logged_in", "ログインしてください")
-    session = session_repository.get_session_with_user(connection, hash_token(token))
+        raise DomainError(HTTPStatus.UNAUTHORIZED, "not_logged_in", "ログインしてください")
+    session = session_repository.get_session_with_user(context.connection, hash_token(token))
     if session is None:
-        raise DomainError(401, "not_logged_in", "ログインしてください")
+        raise DomainError(HTTPStatus.UNAUTHORIZED, "not_logged_in", "ログインしてください")
 
     # ブロック: 期限切れのセッションは消して拒否する
-    if datetime.fromisoformat(session["expires_at"]) <= now:
-        session_repository.delete_session(connection, hash_token(token))
-        raise DomainError(401, "session_expired", "ログインの有効期限が切れました。もう一度ログインしてください")
+    if datetime.fromisoformat(session["expires_at"]) <= context.now:
+        session_repository.delete_session(context.connection, hash_token(token))
+        raise DomainError(
+            HTTPStatus.UNAUTHORIZED, "session_expired", "ログインの有効期限が切れました。もう一度ログインしてください"
+        )
 
     # ブロック: 許可リストから外された（無効化された）利用者は拒否する
     if not session["active"]:
-        raise DomainError(403, "user_inactive", "利用できません")
+        raise DomainError(HTTPStatus.FORBIDDEN, "user_inactive", "利用できません")
     return session
 
 
@@ -197,5 +239,5 @@ def ensure_manager(user: dict[str, Any]) -> dict[str, Any]:
     """
 
     if user["role"] != "manager":
-        raise DomainError(403, "forbidden", "この操作は店長・管理人のみ行えます")
+        raise DomainError(HTTPStatus.FORBIDDEN, "forbidden", "この操作は店長・管理人のみ行えます")
     return user

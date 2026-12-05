@@ -1,7 +1,7 @@
 """営業しない日のテーブルの読み書き。業務ルールは判定しない。"""
 
 from app.infrastructure.database import Connection
-from app.repositories.base import Row
+from app.repositories.base import Row, to_dicts
 
 
 def list_closed_days(connection: Connection) -> list[Row]:
@@ -11,7 +11,7 @@ def list_closed_days(connection: Connection) -> list[Row]:
     """
 
     rows = connection.execute("SELECT date, reason FROM closed_days ORDER BY date").fetchall()
-    return [dict(row) for row in rows]
+    return to_dicts(rows)
 
 
 def insert_closed_day(connection: Connection, closed_date: str, reason: str) -> None:

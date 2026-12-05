@@ -1,7 +1,8 @@
 """利用者（許可リスト）のテーブルの読み書き。業務ルールは判定しない。"""
 
+from app.domain.user_inputs import SeedUser
 from app.infrastructure.database import Connection
-from app.repositories.base import Row, to_dict
+from app.repositories.base import Row, to_dict, to_dicts
 
 
 def get_user(connection: Connection, email: str) -> Row | None:
@@ -22,20 +23,18 @@ def list_users(connection: Connection) -> list[Row]:
     """
 
     rows = connection.execute("SELECT * FROM users ORDER BY email").fetchall()
-    return [dict(row) for row in rows]
+    return to_dicts(rows)
 
 
-def insert_user(connection: Connection, email: str, name: str, role: str) -> None:
+def insert_user(connection: Connection, new_user: SeedUser) -> None:
     """利用者を追加する関数。すでにあれば sqlite3.IntegrityError。
     connection: Connection DB接続。
-    email: str 小文字にそろえたメールアドレス。
-    name: str 表示名。
-    role: str "worker" か "manager"。
+    new_user: SeedUser 追加する利用者。メールは小文字にそろえておく。
     """
 
     connection.execute(
         "INSERT INTO users (email, name, role, active) VALUES (?, ?, ?, 1)",
-        (email, name, role),
+        (new_user.email, new_user.name, new_user.role),
     )
 
 

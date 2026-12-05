@@ -10,25 +10,28 @@ from typing import Any
 class DomainError(Exception):
     """APIが返す業務上のエラー。"""
 
-    def __init__(
-        self,
-        status_code: int,
-        code: str,
-        message: str,
-        extra: dict[str, Any] | None = None,
-    ) -> None:
-        """エラーを作る関数。
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        """エラーを作る関数。追加情報が必要なときは with_extra で付ける。
         status_code: int HTTPステータス。
         code: str 機械が読むエラー種別（例: "slot_full"）。
         message: str 利用者に見せてよい日本語の説明。
-        extra: dict[str, Any] | None 追加情報（例: 別の空き枠の一覧）。
         """
 
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
-        self.extra = extra or {}
+        self.extra: dict[str, Any] = {}
+
+    def with_extra(self, extra: dict[str, Any]) -> "DomainError":
+        """エラーに追加情報を付ける関数。
+        なぜ別の関数: 追加情報を使うエラーは一部だけなので、作る関数の引数を増やさないため。
+        extra: dict[str, Any] 追加情報（例: 別の空き枠の一覧）。
+        戻り値: DomainError 追加情報を付けた自分自身。そのまま raise できる。
+        """
+
+        self.extra = {**self.extra, **extra}
+        return self
 
     def to_body(self) -> dict[str, Any]:
         """レスポンスの本文にする辞書を作る関数。

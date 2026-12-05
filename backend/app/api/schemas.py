@@ -11,7 +11,12 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.domain.rules import SlotKey, split_slot_key
 
-_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_HH_MM_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+# 入力の文字数の上限。画面に収まり、DBが不必要に大きくならない長さにする。
+NOTE_MAX_LENGTH = 500
+USER_NAME_MAX_LENGTH = 100
+CLOSED_DAY_REASON_MAX_LENGTH = 200
 
 
 def _validate_time(value: str) -> str:
@@ -20,7 +25,7 @@ def _validate_time(value: str) -> str:
     戻り値: str 正しければそのまま返す。誤っていれば ValueError。
     """
 
-    if not _TIME_PATTERN.match(value):
+    if not _HH_MM_TIME_PATTERN.match(value):
         raise ValueError('時刻は "HH:MM" の形式で入力してください')
     return value
 
@@ -58,7 +63,7 @@ class ShiftCreate(BaseModel):
     slot_key: str
     start_time: str
     end_time: str
-    note: str = Field(default="", max_length=500)
+    note: str = Field(default="", max_length=NOTE_MAX_LENGTH)
 
     _check_slot_key = field_validator("slot_key")(_validate_slot_key)
     _check_start = field_validator("start_time")(_validate_time)
@@ -70,7 +75,7 @@ class ShiftUpdate(BaseModel):
 
     start_time: str
     end_time: str
-    note: str = Field(default="", max_length=500)
+    note: str = Field(default="", max_length=NOTE_MAX_LENGTH)
 
     _check_start = field_validator("start_time")(_validate_time)
     _check_end = field_validator("end_time")(_validate_time)
@@ -117,13 +122,13 @@ class CapacityUpdate(BaseModel):
 
 class UserCreate(BaseModel):
     email: str
-    name: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=USER_NAME_MAX_LENGTH)
     role: str = Field(pattern="^(worker|manager)$")
 
 
 class ClosedDayIn(BaseModel):
     date: date
-    reason: str = Field(default="", max_length=200)
+    reason: str = Field(default="", max_length=CLOSED_DAY_REASON_MAX_LENGTH)
 
 
 class ClosedDayOut(BaseModel):

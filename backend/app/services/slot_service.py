@@ -5,15 +5,18 @@
 
 import calendar
 from collections import Counter
-from datetime import date, datetime, timedelta
-from typing import Any, NamedTuple
+from datetime import date, timedelta
+from http import HTTPStatus
+from typing import Any
 
 from app.domain.errors import DomainError
 from app.domain.rules import (
-    DEFAULT_MAX_SLOT_STAFF,
-    SLOT_TIMES_KINDS,
-    SUBMITABLE_DAYS,
+    DEFAULT_SLOT_CAPACITY,
+    SLOT_KINDS_IN_ORDER,
+    SUBMISSION_OPENS_DAYS_BEFORE,
     SlotKey,
+    SlotOccupancy,
+    SubmitCondition,
     build_slot_key,
     get_block_reason,
     split_slot_key,
@@ -22,6 +25,7 @@ from app.infrastructure.database import Connection, immediate_transaction
 from app.repositories import capacities as capacity_repository
 from app.repositories import closed_days as closed_day_repository
 from app.repositories import shifts as shift_repository
+from app.services.request_context import RequestContext
 
 
 def get_max_capacity(connection: Connection, slot_key: str) -> int:
@@ -31,8 +35,8 @@ def get_max_capacity(connection: Connection, slot_key: str) -> int:
     戻り値: int 上限人数。
     """
 
-    overFromDefault = capacity_repository.get_capacity_overrides(connection, [slot_key])
-    return overFromDefault.get(slot_key, DEFAULT_MAX_SLOT_STAFF)
+    capacity_overrides = capacity_repository.get_capacity_overrides(connection, [slot_key])
+    return capacity_overrides.get(slot_key, DEFAULT_SLOT_CAPACITY)
 
 
 def get_closed_dates(connection: Connection) -> set[str]:
@@ -45,11 +49,27 @@ def get_closed_dates(connection: Connection) -> set[str]:
     # todo:list_closed_day　はどの期間で取り出すか検討
 
 
-# どの枠にも共通する、提出できるかの判定条件。
-# なぜまとめる: _is_open_slot の引数を減らし、枠ごとに変わる値（slot_key）と共通の値を分けて読めるようにするため。
-class SubmitCondition(NamedTuple):
-    now: datetime
-    closed_dates: set[str]
+def get_submit_condition(context: RequestContext) -> SubmitCondition:
+    """どの枠にも共通する、提出できるかの判定条件を作る関数。
+    なぜ共通化: 提出・空き枠の検索・月の一覧のすべてで、同じ条件を作るため。
+    context: RequestContext DB接続と現在時刻。
+    戻り値: SubmitCondition 現在時刻と、営業しない日の集合。
+    """
+
+    return SubmitCondition(now=context.now, closed_dates=get_closed_dates(context.connection))
+
+
+def get_slot_occupancy(connection: Connection, slot_key: str) -> SlotOccupancy:
+    """枠1つ分の確定人数と上限人数を取得する関数。
+    connection: Connection DB接続。
+    slot_key: str 枠のキー。
+    戻り値: SlotOccupancy 確定人数と上限人数。
+    """
+
+    return SlotOccupancy(
+        confirmed_count=shift_repository.count_shifts_in_slot(connection, slot_key),
+        capacity=get_max_capacity(connection, slot_key),
+    )
 
 
 # todo:続き
@@ -63,49 +83,42 @@ def _is_open_slot(connection: Connection, slot_key: SlotKey, condition: SubmitCo
 
     # ブロック: 確定人数と上限人数を取得して、提出できない理由が無いか判定する
     # todo:not good name below. so repair
-    block_reason = get_block_reason(
-        slot_key,
-        condition.now,
-        condition.closed_dates,
-        shift_repository.count_shifts_in_slot(connection, slot_key),
-        get_max_capacity(connection, slot_key),
-    )
+    block_reason = get_block_reason(slot_key, condition, get_slot_occupancy(connection, slot_key))
     return block_reason is None
 
 
-def find_open_slot_keys(connection: Connection, now: datetime, max_pull_item: int) -> list[SlotKey]:
+def find_open_slot_keys(context: RequestContext, max_slot_count: int) -> list[SlotKey]:
     """今日から先で、空きのある枠を日付順に探す関数。満員で落ちた人へ別日を案内するために使う。
-    connection: Connection DB接続。
-    now: datetime 現在時刻。
-    max_pull_item: int 最大何件探すか。
+    context: RequestContext DB接続と現在時刻。
+    max_slot_count: int 最大何件探すか。
     戻り値: list[SlotKey] 空きのある枠のキー。
     """
 
     # ブロック: 受付開始の範囲（今日から7日先まで）の枠を、日付順・ランチ→ディナーの順に作る
     candidate_keys = [
-        build_slot_key(now.date() + timedelta(days=day_offset), slot_kind)
-        for day_offset in range(SUBMITABLE_DAYS + 1)
-        for slot_kind in SLOT_TIMES_KINDS
+        build_slot_key(context.now.date() + timedelta(days=day_offset), slot_kind)
+        for day_offset in range(SUBMISSION_OPENS_DAYS_BEFORE + 1)
+        for slot_kind in SLOT_KINDS_IN_ORDER
     ]
 
     # ブロック: 空いている枠に絞って、先頭から必要な件数を返す
-    condition = SubmitCondition(now=now, closed_dates=get_closed_dates(connection))
-    pulled_item_keys = [key for key in candidate_keys if _is_open_slot(connection, key, condition)]
-    return pulled_item_keys[:max_pull_item]
+    condition = get_submit_condition(context)
+    open_slot_keys = [key for key in candidate_keys if _is_open_slot(context.connection, key, condition)]
+    return open_slot_keys[:max_slot_count]
 
 
-def _build_month_slot_keys(first_date: date, last_day: int) -> list[SlotKey]:
+def _build_month_slot_keys(first_date: date, days_in_month: int) -> list[SlotKey]:
     """月の全日 × ランチ・ディナーの枠のキーを作る関数。
     first_date: date 月の初日。
-    last_day: int 月の日数。
+    days_in_month: int 月の日数。
     戻り値: list[SlotKey] 日付順・ランチ→ディナー順の枠のキー。
     """
 
     # ブロック: 初日から1日ずつ進めて、日ごとに各枠のキーを作る
     return [
         build_slot_key(first_date + timedelta(days=offset), slot_kind)
-        for offset in range(last_day)
-        for slot_kind in SLOT_TIMES_KINDS
+        for offset in range(days_in_month)
+        for slot_kind in SLOT_KINDS_IN_ORDER
     ]
 
 
@@ -122,13 +135,10 @@ def _count_confirmed_by_slot_key(connection: Connection, first_date: date, next_
     return Counter(shift["slot_key"] for shift in shifts)
 
 
-def _build_slot_info(
-    slot_key: SlotKey, confirmed_count: int, capacity: int, condition: SubmitCondition
-) -> dict[str, Any]:
+def _build_slot_info(slot_key: SlotKey, occupancy: SlotOccupancy, condition: SubmitCondition) -> dict[str, Any]:
     """枠1つ分の表示用の情報を組み立てる関数。
     slot_key: SlotKey 枠のキー。
-    confirmed_count: int 確定人数。
-    capacity: int 上限人数。
+    occupancy: SlotOccupancy 確定人数と上限人数。
     condition: SubmitCondition 現在時刻と、営業しない日の集合。
     戻り値: dict 枠のキー・日付・種類・上限・確定人数・押せない理由。
     """
@@ -139,39 +149,36 @@ def _build_slot_info(
         "slot_key": slot_key,
         "date": slot_date,
         "kind": slot_kind,
-        "capacity": capacity,
-        "confirmed_count": confirmed_count,
-        "blocked_reason": get_block_reason(slot_key, condition.now, condition.closed_dates, confirmed_count, capacity),
+        "capacity": occupancy.capacity,
+        "confirmed_count": occupancy.confirmed_count,
+        "blocked_reason": get_block_reason(slot_key, condition, occupancy),
     }
 
 
-def list_month_slots(connection: Connection, now: datetime, month: str) -> list[dict[str, Any]]:
+def list_month_slots(context: RequestContext, month: str) -> list[dict[str, Any]]:
     """月の枠の一覧を作る関数。残枠と、押せる/押せないの状態を含む。
     なぜサーバーで判定して返す: 受付ルールの判定を1か所に持ち、フロントはその結果を表示するだけにできるため。
-    connection: Connection DB接続。
-    now: datetime 現在時刻。
+    context: RequestContext DB接続と現在時刻。
     month: str "YYYY-MM" 形式の月。
     戻り値: list[dict] その月の全日 × ランチ・ディナーの枠。
     """
 
     # ブロック: 月の範囲と、その月の枠のキーを作る
-    year, month_number = int(month[:4]), int(month[5:])
-    last_day = calendar.monthrange(year, month_number)[1]
-    first_date = date(year, month_number, 1)
-    next_month_first = first_date + timedelta(days=last_day)
-    all_slot_keys = _build_month_slot_keys(first_date, last_day)
+    first_date = date.fromisoformat(f"{month}-01")
+    _, days_in_month = calendar.monthrange(first_date.year, first_date.month)
+    next_month_first = first_date + timedelta(days=days_in_month)
+    all_slot_keys = _build_month_slot_keys(first_date, days_in_month)
 
     # ブロック: 判定に使う確定人数・営業しない日・上限の変更をまとめて取得する（枠ごとにDBへ行かない）
-    confirmed_counts = _count_confirmed_by_slot_key(connection, first_date, next_month_first)
-    condition = SubmitCondition(now=now, closed_dates=get_closed_dates(connection))
-    capacity_overrides = capacity_repository.get_capacity_overrides(connection, all_slot_keys)
+    confirmed_counts = _count_confirmed_by_slot_key(context.connection, first_date, next_month_first)
+    condition = get_submit_condition(context)
+    capacity_overrides = capacity_repository.get_capacity_overrides(context.connection, all_slot_keys)
 
     # ブロック: 枠ごとの情報を組み立てて返す
     return [
         _build_slot_info(
             slot_key,
-            confirmed_counts[slot_key],
-            capacity_overrides.get(slot_key, DEFAULT_MAX_SLOT_STAFF),
+            SlotOccupancy(confirmed_counts[slot_key], capacity_overrides.get(slot_key, DEFAULT_SLOT_CAPACITY)),
             condition,
         )
         for slot_key in all_slot_keys
@@ -191,14 +198,16 @@ def set_slot_capacity(connection: Connection, slot_key: str, capacity: int) -> i
     try:
         split_slot_key(SlotKey(slot_key))
     except ValueError as error:
-        raise DomainError(422, "invalid_slot_key", "枠のキーの形式が正しくありません") from error
+        raise DomainError(
+            HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_slot_key", "枠のキーの形式が正しくありません"
+        ) from error
 
     # ブロック: 確定済み人数を下回らないことを確認して、保存する
     with immediate_transaction(connection):
         confirmed_count = shift_repository.count_shifts_in_slot(connection, slot_key)
         if capacity < confirmed_count:
             raise DomainError(
-                409,
+                HTTPStatus.CONFLICT,
                 "capacity_below_confirmed",
                 f"確定済みが{confirmed_count}人のため、それ未満にはできません",
             )

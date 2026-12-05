@@ -89,7 +89,7 @@ def layer_files(layer: str) -> list[Path]:
     return sorted(path for path in (APP_DIR / layer).rglob("*.py") if path.name != "__init__.py")
 
 
-CASES = [(layer, path) for layer in FORBIDDEN_IMPORTS for path in layer_files(layer)]
+LAYER_FILE_CASES = [(layer, path) for layer in FORBIDDEN_IMPORTS for path in layer_files(layer)]
 
 
 def test_layer_files_are_found():
@@ -100,7 +100,9 @@ def test_layer_files_are_found():
         assert layer_files(layer), f"{layer} 層のファイルが見つかりません"
 
 
-@pytest.mark.parametrize(("layer", "path"), CASES, ids=[f"{layer}/{path.name}" for layer, path in CASES])
+@pytest.mark.parametrize(
+    ("layer", "path"), LAYER_FILE_CASES, ids=[f"{layer}/{path.name}" for layer, path in LAYER_FILE_CASES]
+)
 def test_no_import_breaks_layer_rules(layer: str, path: Path):
     """層の決まりを破るimportがない。"""
 

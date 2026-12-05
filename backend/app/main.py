@@ -11,10 +11,10 @@ from fastapi import FastAPI
 from app.api.error_handlers import register_error_handlers
 from app.api.routers import admin, auth, shifts
 from app.config import Settings, load_settings
+from app.domain.user_inputs import SeedUser
 from app.infrastructure.database import connect, init_db
 from app.infrastructure.google_id_token import GoogleVerifier, verify_google_id_token
 from app.services import user_service
-from app.services.user_service import SeedUser
 
 # 開発用に登録する利用者。フロントの開発用ログイン（frontend/app/login/page.tsx）と同じ顔ぶれ。
 DEV_SEED_USERS = [

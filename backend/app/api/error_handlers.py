@@ -3,6 +3,7 @@
 なぜそろえる: フロントが code で分岐して、同時押下で落ちた場合と通常の失敗を区別して表示できるように。
 """
 
+from http import HTTPStatus
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -29,6 +30,6 @@ def register_error_handlers(app: FastAPI) -> None:
             for item in error.errors()
         ]
         return JSONResponse(
-            status_code=422,
+            status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
             content={"code": "invalid_request", "message": "入力内容が正しくありません", "errors": details},
         )

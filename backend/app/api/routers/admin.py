@@ -5,12 +5,12 @@
 HTTPの入出力だけを行い、業務の判断は services に任せる。
 """
 
-from datetime import datetime
+from http import HTTPStatus
 from typing import Any
 
 from fastapi import APIRouter, Depends, Response
 
-from app.api.dependencies import get_connection, get_now, require_manager
+from app.api.dependencies import get_connection, get_request_context, require_manager
 from app.api.schemas import (
     AdminShiftCreate,
     CapacityUpdate,
@@ -20,8 +20,11 @@ from app.api.schemas import (
     UserCreate,
     UserOut,
 )
+from app.domain.shift_inputs import ShiftChange, ShiftRequest
+from app.domain.user_inputs import SeedUser
 from app.infrastructure.database import Connection
 from app.services import closed_day_service, shift_service, slot_service, user_service
+from app.services.request_context import RequestContext
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_manager)])
 
@@ -53,37 +56,28 @@ def list_all_shifts(connection: Connection = Depends(get_connection)) -> list[di
     return shift_service.list_all_shifts(connection)
 
 
-@router.delete("/shifts/{shift_id}", status_code=204)
-def cancel_shift(
-    shift_id: int,
-    connection: Connection = Depends(get_connection),
-    now: datetime = Depends(get_now),
-) -> Response:
+@router.delete("/shifts/{shift_id}", status_code=HTTPStatus.NO_CONTENT)
+def cancel_shift(shift_id: int, context: RequestContext = Depends(get_request_context)) -> Response:
     """確定済みシフトを取り消す。提出期限後でも取り消せる。
     \f
     shift_id: int シフトのID。
     戻り値: なし（204）。
     """
 
-    shift_service.cancel_shift_as_admin(connection, now, shift_id)
-    return Response(status_code=204)
+    shift_service.cancel_shift_as_admin(context, shift_id)
+    return Response(status_code=HTTPStatus.NO_CONTENT)
 
 
-@router.post("/shifts", response_model=ShiftOut, status_code=201)
-def add_shift(
-    body: AdminShiftCreate,
-    connection: Connection = Depends(get_connection),
-    now: datetime = Depends(get_now),
-) -> dict[str, Any]:
+@router.post("/shifts", response_model=ShiftOut, status_code=HTTPStatus.CREATED)
+def add_shift(body: AdminShiftCreate, context: RequestContext = Depends(get_request_context)) -> dict[str, Any]:
     """シフトの手動追加。提出期限後でも追加できるが、満員・営業しない日・日曜は拒否する。
     \f
     body: AdminShiftCreate 誰の・どの枠の・どの時間のシフトか。
     戻り値: ShiftOut 追加したシフト（201）。
     """
 
-    return shift_service.add_shift_as_admin(
-        connection, now, body.user_email, body.slot_key, body.start_time, body.end_time, body.note
-    )
+    times = ShiftChange(body.start_time, body.end_time, body.note)
+    return shift_service.add_shift_as_admin(context, ShiftRequest(body.user_email, body.slot_key, times))
 
 
 @router.get("/users", response_model=list[UserOut])
@@ -96,7 +90,7 @@ def list_users(connection: Connection = Depends(get_connection)) -> list[dict[st
     return user_service.list_users(connection)
 
 
-@router.post("/users", response_model=UserOut, status_code=201)
+@router.post("/users", response_model=UserOut, status_code=HTTPStatus.CREATED)
 def add_user(body: UserCreate, connection: Connection = Depends(get_connection)) -> dict[str, Any]:
     """許可リストに利用者を追加する。@gmail.com のみ。メールは小文字にそろえる。
     \f
@@ -104,11 +98,11 @@ def add_user(body: UserCreate, connection: Connection = Depends(get_connection))
     戻り値: UserOut 追加した利用者（201）。
     """
 
-    new_user = user_service.SeedUser(email=body.email, name=body.name, role=body.role)
+    new_user = SeedUser(email=body.email, name=body.name, role=body.role)
     return user_service.add_user(connection, new_user)
 
 
-@router.delete("/users/{email}", status_code=204)
+@router.delete("/users/{email}", status_code=HTTPStatus.NO_CONTENT)
 def remove_user(email: str, connection: Connection = Depends(get_connection)) -> Response:
     """許可リストから利用者を削除する。その人のセッションとシフトも消える。店長・管理人は削除できない。
     \f
@@ -117,7 +111,7 @@ def remove_user(email: str, connection: Connection = Depends(get_connection)) ->
     """
 
     user_service.remove_user(connection, email)
-    return Response(status_code=204)
+    return Response(status_code=HTTPStatus.NO_CONTENT)
 
 
 @router.get("/closed-days", response_model=list[ClosedDayOut])
@@ -130,7 +124,7 @@ def list_closed_days(connection: Connection = Depends(get_connection)) -> list[d
     return closed_day_service.list_closed_days(connection)
 
 
-@router.post("/closed-days", response_model=ClosedDayOut, status_code=201)
+@router.post("/closed-days", response_model=ClosedDayOut, status_code=HTTPStatus.CREATED)
 def add_closed_day(body: ClosedDayIn, connection: Connection = Depends(get_connection)) -> dict[str, Any]:
     """営業しない日を追加する。日曜は常に休みなので、設定不要。
     \f
@@ -141,7 +135,7 @@ def add_closed_day(body: ClosedDayIn, connection: Connection = Depends(get_conne
     return closed_day_service.add_closed_day(connection, body.date, body.reason)
 
 
-@router.delete("/closed-days/{closed_date}", status_code=204)
+@router.delete("/closed-days/{closed_date}", status_code=HTTPStatus.NO_CONTENT)
 def remove_closed_day(closed_date: str, connection: Connection = Depends(get_connection)) -> Response:
     """営業しない日を削除する。
     \f
@@ -150,4 +144,4 @@ def remove_closed_day(closed_date: str, connection: Connection = Depends(get_con
     """
 
     closed_day_service.remove_closed_day(connection, closed_date)
-    return Response(status_code=204)
+    return Response(status_code=HTTPStatus.NO_CONTENT)

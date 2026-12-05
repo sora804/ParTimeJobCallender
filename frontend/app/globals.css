@@ -275,6 +275,11 @@ button:disabled {
   opacity: 0.45;
 }
 
+/* 前後の月でも押せる日は、薄くしすぎない（薄いと押せないように見えるため） */
+.calendar-cell.is-outside.is-open {
+  opacity: 0.75;
+}
+
 .calendar-cell.is-selected {
   outline: 2px solid var(--primary);
 }

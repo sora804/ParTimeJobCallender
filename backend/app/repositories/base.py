@@ -17,3 +17,13 @@ def to_dict(row: Any | None) -> Row | None:
     """
 
     return dict(row) if row is not None else None
+
+
+def to_dicts(rows: list[Any]) -> list[Row]:
+    """DBの複数行（sqlite3.Row）を辞書の一覧にする関数。
+    なぜ共通化: 一覧を返すリポジトリ関数のすべてで、同じ変換を書いていたため。
+    rows: list[Any] 変換する行の一覧。
+    戻り値: list[dict] 辞書の一覧。
+    """
+
+    return [dict(row) for row in rows]

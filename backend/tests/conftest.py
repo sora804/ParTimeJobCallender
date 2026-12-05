@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.api.dependencies import get_now
 from app.config import Settings
 from app.domain.rules import JST
+from app.domain.shift_inputs import ShiftChange
 from app.main import create_app
 
 FIXED_NOW = datetime(2026, 11, 24, 10, 0, tzinfo=JST)
@@ -21,6 +22,9 @@ FIXED_NOW = datetime(2026, 11, 24, 10, 0, tzinfo=JST)
 WORKER = "tanaka.taro@gmail.com"
 OTHER_WORKER = "sato.jiro@gmail.com"
 MANAGER = "tencho.hanako@gmail.com"
+
+# 提出の入力で、時間を指定しないときに使うランチの標準的な時間（備考なし）。
+LUNCH_TIMES = ShiftChange("11:00", "15:00", "")
 
 
 class Clock:
@@ -100,10 +104,11 @@ def manager(app) -> Iterator[TestClient]:
         yield test_client
 
 
-def shift_body(slot_key: str, start_time: str = "11:00", end_time: str = "15:00", note: str = "") -> dict:
+def shift_body(slot_key: str, times: ShiftChange = LUNCH_TIMES) -> dict:
     """提出の入力を作る関数。
     slot_key: str 枠のキー。
+    times: ShiftChange 開始・終了・備考。省略するとランチの標準的な時間（LUNCH_TIMES）。
     戻り値: dict 提出のリクエスト本文。
     """
 
-    return {"slot_key": slot_key, "start_time": start_time, "end_time": end_time, "note": note}
+    return {"slot_key": slot_key, "start_time": times.start_time, "end_time": times.end_time, "note": times.note}

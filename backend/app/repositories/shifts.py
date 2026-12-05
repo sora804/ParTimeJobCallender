@@ -1,9 +1,10 @@
 """シフトのテーブルの読み書き。業務ルールは判定しない。"""
 
+from app.domain.shift_inputs import ShiftChange, ShiftRequest
 from app.infrastructure.database import Connection
-from app.repositories.base import Row, to_dict
+from app.repositories.base import Row, to_dict, to_dicts
 
-_SHIFT_COLUMNS = """
+_SHIFT_WITH_USER_NAME_COLUMNS = """
     shifts.id, shifts.user_email, users.name AS user_name, shifts.slot_key,
     shifts.start_time, shifts.end_time, shifts.note, shifts.submitted_at_ms
 """
@@ -17,7 +18,7 @@ def get_shift(connection: Connection, shift_id: int) -> Row | None:
     """
 
     row = connection.execute(
-        f"SELECT {_SHIFT_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email WHERE shifts.id = ?",
+        f"SELECT {_SHIFT_WITH_USER_NAME_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email WHERE shifts.id = ?",
         (shift_id,),
     ).fetchone()
     return to_dict(row)
@@ -32,12 +33,12 @@ def list_shifts_by_user(connection: Connection, email: str) -> list[Row]:
 
     rows = connection.execute(
         f"""
-        SELECT {_SHIFT_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
+        SELECT {_SHIFT_WITH_USER_NAME_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
         WHERE shifts.user_email = ? ORDER BY shifts.slot_key
         """,
         (email,),
     ).fetchall()
-    return [dict(row) for row in rows]
+    return to_dicts(rows)
 
 
 def list_shifts_in_range(connection: Connection, start_date: str, end_date_exclusive: str) -> list[Row]:
@@ -51,13 +52,13 @@ def list_shifts_in_range(connection: Connection, start_date: str, end_date_exclu
 
     rows = connection.execute(
         f"""
-        SELECT {_SHIFT_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
+        SELECT {_SHIFT_WITH_USER_NAME_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
         WHERE shifts.slot_key >= ? AND shifts.slot_key < ?
         ORDER BY shifts.slot_key, shifts.submitted_at_ms, shifts.id
         """,
         (start_date, end_date_exclusive),
     ).fetchall()
-    return [dict(row) for row in rows]
+    return to_dicts(rows)
 
 
 def list_all_shifts(connection: Connection) -> list[Row]:
@@ -68,11 +69,11 @@ def list_all_shifts(connection: Connection) -> list[Row]:
 
     rows = connection.execute(
         f"""
-        SELECT {_SHIFT_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
+        SELECT {_SHIFT_WITH_USER_NAME_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
         ORDER BY shifts.slot_key, shifts.submitted_at_ms, shifts.id
         """
     ).fetchall()
-    return [dict(row) for row in rows]
+    return to_dicts(rows)
 
 
 def count_shifts_in_slot(connection: Connection, slot_key: str) -> int:
@@ -98,22 +99,10 @@ def has_shift(connection: Connection, email: str, slot_key: str) -> bool:
     return row is not None
 
 
-def insert_shift(
-    connection: Connection,
-    email: str,
-    slot_key: str,
-    start_time: str,
-    end_time: str,
-    note: str,
-    submitted_at_ms: int,
-) -> int:
+def insert_shift(connection: Connection, request: ShiftRequest, submitted_at_ms: int) -> int:
     """シフトを追加する関数。
     connection: Connection DB接続。
-    email: str 利用者のメール。
-    slot_key: str 枠のキー。
-    start_time: str 開始 "HH:MM"。
-    end_time: str 終了 "HH:MM"。
-    note: str 備考。
+    request: ShiftRequest 誰の・どの枠の・どの時間のシフトか。
     submitted_at_ms: int 押下時刻（ミリ秒）。
     戻り値: int 追加したシフトのID。
     """
@@ -123,23 +112,28 @@ def insert_shift(
         INSERT INTO shifts (user_email, slot_key, start_time, end_time, note, submitted_at_ms)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (email, slot_key, start_time, end_time, note, submitted_at_ms),
+        (
+            request.user_email,
+            request.slot_key,
+            request.times.start_time,
+            request.times.end_time,
+            request.times.note,
+            submitted_at_ms,
+        ),
     )
     return int(cursor.lastrowid or 0)
 
 
-def update_shift(connection: Connection, shift_id: int, start_time: str, end_time: str, note: str) -> None:
+def update_shift(connection: Connection, shift_id: int, change: ShiftChange) -> None:
     """シフトの時間と備考を更新する関数。
     connection: Connection DB接続。
     shift_id: int シフトのID。
-    start_time: str 開始 "HH:MM"。
-    end_time: str 終了 "HH:MM"。
-    note: str 備考。
+    change: ShiftChange 新しい開始・終了・備考。
     """
 
     connection.execute(
         "UPDATE shifts SET start_time = ?, end_time = ?, note = ? WHERE id = ?",
-        (start_time, end_time, note, shift_id),
+        (change.start_time, change.end_time, change.note, shift_id),
     )
 
 

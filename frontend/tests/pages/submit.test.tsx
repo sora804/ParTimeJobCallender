@@ -38,6 +38,16 @@ function openSlot(day: number, slotName: "ランチ" | "ディナー"): HTMLButt
   return screen.getByRole("button", { name: new RegExp(`^${slotName}`) }) as HTMLButtonElement;
 }
 
+// 表示中の月ではない（前後の月の）日のセルを探す関数。
+// day: number 日（1〜31）。
+// 戻り値: HTMLElement その日のセル。
+function getOutsideCell(day: number): HTMLElement {
+  const cells = Array.from(document.querySelectorAll<HTMLElement>(".calendar-cell.is-outside"));
+  const cell = cells.find((element) => element.querySelector(".calendar-day")?.textContent === String(day));
+  if (!cell) throw new Error(`前後の月の${day}日のセルが見つかりません`);
+  return cell;
+}
+
 // 画面を描画して、枠の一覧が表示されるまで待つ関数。
 // routes: Routes 追加・上書きする偽のルート。
 // 戻り値: renderLoggedIn の結果。
@@ -48,12 +58,26 @@ async function renderSubmitPage(routes: Routes = {}) {
 }
 
 describe("枠の一覧の表示", () => {
-  it("今月の枠をサーバーから取得し、「昼 1/3」の形で確定人数を出す", async () => {
+  it("カレンダーに見える月の枠をサーバーから取得し、「昼 1/3」の形で確定人数を出す", async () => {
+    // 2026年11月のカレンダーは 11/1(日) から 12/5(土) まで
     const { calls } = await renderSubmitPage();
     expect(screen.getByText("2026年11月")).toBeTruthy();
-    expect(callsTo(calls, "GET /slots")).toHaveLength(1);
-    expect(callsTo(calls, "GET /slots")[0].query.get("month")).toBe("2026-11");
+    expect(callsTo(calls, "GET /slots").map((call) => call.query.get("month"))).toEqual(["2026-11", "2026-12"]);
     expect(getCalendarCell(25).className).toContain("is-open");
+  });
+
+  it("見えている翌月の日付も、次の月に切り替えずに提出できる", async () => {
+    const { calls } = await renderSubmitPage({
+      "POST /shifts": () => ok(makeShift({ slot_key: "2026-12-01-lunch" }), 201),
+    });
+    expect(getOutsideCell(1).className).toContain("is-open");
+
+    fireEvent.click(getOutsideCell(1));
+    fireEvent.click(screen.getByRole("button", { name: /^ランチ/ }));
+    fireEvent.click(screen.getByRole("button", { name: "提出する" }));
+
+    expect(await screen.findByText(/12\/1\(火\) ランチ のシフトが確定しました/)).toBeTruthy();
+    expect(callsTo(calls, "POST /shifts")[0].body).toMatchObject({ slot_key: "2026-12-01-lunch" });
   });
 
   it("取得するまでは「読み込み中」を出す", async () => {
@@ -98,24 +122,34 @@ describe("枠の一覧の表示", () => {
     fireEvent.click(screen.getByRole("button", { name: "次の月" }));
 
     expect(await screen.findByText("2026年12月")).toBeTruthy();
+    // 12月のカレンダーは 11/29 から 1/2 まで
     await waitFor(() =>
-      expect(callsTo(calls, "GET /slots").map((call) => call.query.get("month"))).toEqual(["2026-11", "2026-12"]),
+      expect(
+        callsTo(calls, "GET /slots")
+          .slice(2)
+          .map((call) => call.query.get("month")),
+      ).toEqual(["2026-11", "2026-12", "2027-01"]),
     );
   });
 
   it("月を素早く切り替えても、古い月の応答で表示を上書きしない", async () => {
     let releaseNovember: () => void = () => undefined;
+    let novemberRequests = 0;
+    let decemberRequests = 0;
     await renderLoggedIn(<SubmitPage />, {
       routes: {
         "GET /slots": async (request) => {
           const month = request.query.get("month") ?? "2026-11";
-          // 11月の応答は、12月の応答より後に返す
-          if (month === "2026-11") {
+          // 最初の画面(11月)の応答は、12月の画面の応答より後に返す
+          const isFirstNovember = month === "2026-11" && ++novemberRequests === 1;
+          if (isFirstNovember) {
             await new Promise<void>((resolve) => {
               releaseNovember = resolve;
             });
           }
-          return ok(makeMonthSlots(month, month === "2026-11" ? { "2026-11-25-lunch": { confirmed_count: 2 } } : {}));
+          // 古い応答だと分かるように、最初の画面が取得する12月分だけ 12/1 を 2人にする
+          const isFirstDecember = month === "2026-12" && ++decemberRequests === 1;
+          return ok(makeMonthSlots(month, isFirstDecember ? { "2026-12-01-lunch": { confirmed_count: 2 } } : {}));
         },
       },
     });

@@ -239,7 +239,7 @@ backend/app/
 ├── main.py                       組み立て: create_app() が設定・DB・ルーター・エラー処理をつなぐ
 ├── config.py                     設定: load_settings() が環境変数から Settings を作る
 ├── api/                          【API層】
-│   ├── dependencies.py           get_settings / get_connection / get_now / current_user / require_manager
+│   ├── dependencies.py           get_request_context / current_user / get_authenticated_request / get_login_request / require_manager
 │   ├── schemas.py                リクエスト・レスポンスの型（OpenAPIの元）
 │   ├── error_handlers.py         DomainError と入力エラーを {code, message} にする
 │   └── routers/
@@ -247,6 +247,7 @@ backend/app/
 │       ├── shifts.py             /slots, /shifts, /shifts/me, /shifts/{id}, /schedule, /income
 │       └── admin.py              /admin/*（店長・管理人のみ）
 ├── services/                     【サービス層】
+│   ├── request_context.py        RequestContext（DB接続と現在時刻）
 │   ├── auth_service.py           ログイン・セッション・Googleのclaims確認・権限確認
 │   ├── shift_service.py          提出（競合制御）・変更・キャンセル・管理者の取消と手動追加
 │   ├── slot_service.py           月の枠の一覧・上限人数・営業しない日の集合・別の空き枠の検索
@@ -254,11 +255,13 @@ backend/app/
 │   ├── user_service.py           許可リストの管理・起動時の初期登録
 │   └── closed_day_service.py     営業しない日の管理
 ├── domain/                       【ドメイン層】
-│   ├── rules.py                  get_block_reason / submission_deadline / opening_time ほか
-│   └── errors.py                 DomainError（status_code, code, message, extra）
+│   ├── rules.py                  get_block_reason / get_submission_deadline / get_opening_time ほか
+│   ├── shift_inputs.py           ShiftRequest / ShiftChange / OwnedShift（シフトの入力）
+│   ├── user_inputs.py            SeedUser（利用者の入力）
+│   └── errors.py                 DomainError（status_code, code, message。追加情報は with_extra）
 ├── repositories/                 【リポジトリ層】（SQLだけ）
 │   ├── users.py  sessions.py  shifts.py  capacities.py  closed_days.py
-│   └── base.py                   行を辞書にする to_dict
+│   └── base.py                   行を辞書にする to_dict / to_dicts
 └── infrastructure/               【インフラ層】
     ├── database.py               connect / init_db / immediate_transaction / Connection
     └── google_id_token.py        verify_google_id_token（google-auth でGoogleのトークンを検証）
@@ -277,6 +280,7 @@ backend/app/
 ```
 
 - 層のあいだを渡るデータは、**API層の中ではPydanticの型、それより下では素の値と `dict`**。Pydanticの型をサービス以下に持ち込まない（HTTPの入出力の型は、API層に閉じる）。
+- 関数の引数は3つまで（CLAUDE.md）。ほぼ全処理が使う「DB接続と現在時刻」は `RequestContext` に、一緒に使う値は `ShiftRequest` などの型にまとめて渡す。理由: 引数の順番の間違いを防ぎ、呼び出しを読みやすくするため。`tests/test_code_style.py` で守る。
 - 失敗は戻り値ではなく **`DomainError` を投げて伝える**。サービスで投げ、`api/error_handlers.py` が1か所で `{code, message}` に変える。
 
 #### 1. 認証済みのリクエストが通る道（全APIの入口）
@@ -287,9 +291,9 @@ backend/app/
   ▼ api/routers/*.py の各エンドポイントが Depends(current_user) を持つ
 api/dependencies.py:current_user(request, connection, now)
   │   ├─ get_connection(request)  →  infrastructure/database.py:connect(db_path)   … リクエストごとに接続を開き、終わりに閉じる
-  │   └─ get_now()                →  domain/rules.py:now_jst()                       … テストでは固定の時刻に差し替わる
+  │   └─ get_now()                →  domain/rules.py:get_now_jst()                       … テストでは固定の時刻に差し替わる
   ▼ Cookieからトークンを取り出して渡す
-services/auth_service.py:authenticate_session(connection, token, now)
+services/auth_service.py:authenticate_session(context, token)
   │   ├─ hash_token(token)                                  … DBにはハッシュだけ保存してある
   │   ├─ repositories/sessions.py:get_session_with_user(connection, token_hash)   … sessions と users を結合して1行取得
   │   ├─ 期限切れ        → セッションを削除して DomainError(401, session_expired)
@@ -309,39 +313,39 @@ api/dependencies.py:require_manager(user) → services/auth_service.py:ensure_ma
 POST /auth/google  {id_token}
   ▼ api/routers/auth.py:google_login
   │   app.state.google_verifier（本番は infrastructure/google_id_token.py:verify_google_id_token）と、設定のクライアントIDを渡す
-  ▼ services/auth_service.py:login_with_google(connection, verifier, client_id, id_token, now, ttl_days)
-  │   ├─ クライアントID未設定                 → login_denied()  ─┐
-  │   ├─ verifier(id_token, client_id)        … 署名・aud・exp・iss をGoogleの公開鍵で検証。失敗は例外 → login_denied() ─┤ すべて同じ
+  ▼ services/auth_service.py:login_with_google(context, policy, id_token)
+  │   ├─ クライアントID未設定                 → build_login_denied_error()  ─┐
+  │   ├─ verifier(id_token, client_id)        … 署名・aud・exp・iss をGoogleの公開鍵で検証。失敗は例外 → build_login_denied_error() ─┤ すべて同じ
   │   ├─ authorize_google_user(connection, claims)                                                                │ 403
   │   │     iss → email_verified → domain/rules.py:is_allowed_email（@gmail.com）→ sub あり                       │ {code: login_denied,
   │   │     → repositories/users.py:get_user（許可リスト・有効か）                                                │  message: 利用できません}
   │   │     → 初回は set_user_google_sub で sub を紐付け／2回目以降は sub 不一致を拒否                            ┘
-  │   └─ create_session(connection, email, now, ttl_days)
-  │         → repositories/sessions.py:insert_session(token_hash, email, expires_at)
+  │   └─ create_session(context, email, ttl_days)
+  │         → repositories/sessions.py:insert_session(SessionRecord(token_hash, email, expires_at))
   ▼ (利用者, トークン)
 api/routers/auth.py:_set_session_cookie   … HttpOnly / SameSite=Lax / Secure のCookieにトークンを入れる
   ▼ UserOut（email, name, role, active）を返す
 ```
 
 - 開発用ログイン（`POST /auth/dev-login`）は、`login_with_dev_email` が「検証」の代わりに「設定で有効か」を確認するだけで、あとの流れは同じ。
-- **拒否の理由を `login_denied(reason, email)` のログにだけ残す理由:** 許可リストにいるかなどを、外から推測されないようにするため。
+- **拒否の理由を `build_login_denied_error(reason, email)` のログにだけ残す理由:** 許可リストにいるかなどを、外から推測されないようにするため。
 
 #### 3. シフトの提出（いちばん大事な流れ・競合制御）
 
 ```
 POST /shifts  {slot_key, start_time, end_time, note}
   ▼ api/routers/shifts.py:create_shift   … ShiftCreate が形式を検証（時刻 "HH:MM"、枠のキーの日付と種類）。不正なら 422
-  ▼ services/shift_service.py:submit_shift(connection, now, user_email, slot_key, start, end, note)
+  ▼ services/shift_service.py:submit_shift(context, request: ShiftRequest)
   │   ├─ _validate_time_order(start, end)                       … 終了が開始以前なら DomainError(422, invalid_time)
   │   └─ with infrastructure/database.py:immediate_transaction(connection):   ← BEGIN IMMEDIATE（書き込みロックを先に取る）
   │         ├─ repositories/shifts.py:has_shift(email, slot_key)               … 二重提出 → DomainError(409, already_submitted)
   │         ├─ services/slot_service.py:get_closed_dates / get_max_capacity    … 営業しない日・上限（変更が無ければ初期値3）
   │         ├─ repositories/shifts.py:count_shifts_in_slot(slot_key)           … 確定済み人数
-  │         ├─ domain/rules.py:get_block_reason(slot_key, now, closed, count, capacity)
+  │         ├─ domain/rules.py:get_block_reason(slot_key, SubmitCondition(now, closed), SlotOccupancy(count, capacity))
   │         │     日曜 → 営業しない日 → 受付前 → 期限後 → 満員 の順に判定。押せるなら None
-  │         │     ├─ 満員 → DomainError(409, slot_full, alternatives=slot_service.find_open_slot_keys(...)) … 別の空き枠を最大3件
-  │         │     └─ それ以外 → DomainError(409, slot_blocked, reason)
-  │         └─ repositories/shifts.py:insert_shift(..., submitted_at_ms)       … 確定。押下時刻はサーバー時刻のミリ秒
+  │         │     ├─ 満員 → DomainError(409, slot_full, ).with_extra(alternatives=slot_service.find_open_slot_keys(...)) … 別の空き枠を最大3件
+  │         │     └─ それ以外 → DomainError(409, slot_blocked).with_extra(reason)
+  │         └─ repositories/shifts.py:insert_shift(connection, request, submitted_at_ms)       … 確定。押下時刻はサーバー時刻のミリ秒
   │           （例外が出たら ROLLBACK、正常なら COMMIT）
   └─ repositories/shifts.py:get_shift(shift_id)                                … 利用者名つきで取り直す
   ▼ ShiftOut（201）
@@ -356,7 +360,7 @@ POST /shifts  {slot_key, start_time, end_time, note}
 PATCH /shifts/{id}  /  DELETE /shifts/{id}
   ▼ api/routers/shifts.py → services/shift_service.py:update_own_shift / cancel_own_shift
   │   with immediate_transaction:
-  │     _get_editable_shift(connection, now, shift_id, user_email)
+  │     _get_editable_shift(context, shift_id, user_email)
   │       ├─ repositories/shifts.py:get_shift         … 無い／他人のシフト → DomainError(404)（存在を教えない）
   │       └─ domain/rules.py:is_past_deadline          … 期限後 → DomainError(409, deadline_passed)
   │     repositories/shifts.py:update_shift / delete_shift
@@ -370,7 +374,7 @@ PATCH /shifts/{id}  /  DELETE /shifts/{id}
 ```
 GET /slots?month=2026-11
   ▼ api/routers/shifts.py:list_slots   … month は正規表現で形式を検証
-  ▼ services/slot_service.py:list_month_slots(connection, now, month)
+  ▼ services/slot_service.py:list_month_slots(context, month)
   │   ├─ repositories/shifts.py:list_shifts_in_range(月初, 翌月初)    … その月のシフトを1回で取得し、_count_confirmed_by_slot_key で枠ごとに数える
   │   ├─ get_closed_dates(connection)                                  … 営業しない日
   │   ├─ repositories/capacities.py:get_capacity_overrides(全枠のキー)  … 上限の変更分を1回で取得

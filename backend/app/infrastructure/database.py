@@ -14,7 +14,11 @@ from pathlib import Path
 # なぜ別名: DBを差し替えるとき、影響が出る場所をこのファイルに限るため。
 Connection = sqlite3.Connection
 
-SCHEMA = """
+# 他のリクエストが書き込み中のとき、ロックが外れるのを待つ秒数。
+# なぜ10秒: 同時押下は一瞬で終わるため、待てば通る。それ以上かかるのは異常なので、失敗させる。
+LOCK_TIMEOUT_SECONDS = 10
+
+TABLE_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS users (
     email TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -65,7 +69,7 @@ def connect(db_path: str) -> Connection:
     """
 
     # ブロック: 接続する。isolation_level=None で、BEGIN/COMMIT を自分で書く（暗黙のトランザクションを使わない）
-    connection = sqlite3.connect(db_path, timeout=10, isolation_level=None, check_same_thread=False)
+    connection = sqlite3.connect(db_path, timeout=LOCK_TIMEOUT_SECONDS, isolation_level=None, check_same_thread=False)
     connection.row_factory = sqlite3.Row
 
     # ブロック: 外部キーを有効にし、読み書きが互いを待たせにくいWALにする
@@ -85,7 +89,7 @@ def init_db(db_path: str) -> None:
     # ブロック: テーブルを作る
     connection = connect(db_path)
     try:
-        connection.executescript(SCHEMA)
+        connection.executescript(TABLE_SCHEMA_SQL)
     finally:
         connection.close()
 
