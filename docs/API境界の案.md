@@ -1,6 +1,8 @@
 # Next.js と Python（FastAPI）の境界：案の比較
 
-[未決定.md](未決定.md) の1番「Next.jsとFastAPIのAPIの境界」の検討メモ。**まだ決定していない。** 決めたら、採用した案とその理由を [frontend/技術スタック.md](frontend/技術スタック.md) と [backend/技術スタック.md](backend/技術スタック.md) に反映し、未決定.md から消す。
+Next.jsとFastAPIのAPIの境界の検討メモ。**決定済み: 案B（透過プロキシ）を採用し、実装した。** 根拠: `frontend/next.config.ts` の `rewrites` が `/api/*` をFastAPIへ転送している。FastAPIのパスに `/api` は付いていない（[../backend/README.md](../backend/README.md)）。
+
+以下は、案Bを選んだときの比較の記録。「おすすめ」「決めるために確認すること」は、決定前の文面のまま残している。未確認の項目は「決めるために確認すること」に残る。
 
 ## 何を決めたいか
 
@@ -152,8 +154,8 @@ Next.js のAPIで提出・変更・確定を処理し、FastAPI は定期実行�
 3. `rewrites` 経由で、Cookie（`Set-Cookie`、`HttpOnly`、`Secure`）が意図通り動くか（小さな試作で確認）。
 4. LINEのアプリ内ブラウザで、同一オリジンのCookieが保持されるか（未決定.md の12番と合わせて確認）。
 
-## 決まったあとに更新するところ
+## 決定の反映状況
 
-- [frontend/技術スタック.md](frontend/技術スタック.md): 「なぜAPIもNext.jsが担うのか」の記述は、この決定とずれるため、書き直す。
-- [backend/技術スタック.md](backend/技術スタック.md) と [backend/README.md](../backend/README.md): 認証・セッションを FastAPI が持つことを明記する。
-- [未決定.md](未決定.md): 1番を削除し、後回しにしている「セッション方式」を検討に戻す。
+- [frontend/技術スタック.md](frontend/技術スタック.md): APIはFastAPIが担い、Next.jsは転送のみ、と書き直した。
+- [backend/技術スタック.md](backend/技術スタック.md): 認証・セッションをFastAPIが持つと明記した。
+- [未決定.md](未決定.md): 1番を削除した。セッション方式はサーバー側（DB）で決定済み。
