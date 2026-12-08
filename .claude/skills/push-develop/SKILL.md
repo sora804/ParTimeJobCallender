@@ -17,3 +17,4 @@ disable-model-invocation: false
 
 - pushが拒否された場合は、理由を報告して止まる。
 - 強制push(`--force`)はしない。
+- 秘密情報はコミットもpushも禁止
