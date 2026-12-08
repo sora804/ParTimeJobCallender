@@ -46,3 +46,6 @@ if文の入れ子は避ける事。複雑なmatch文も禁止。interfaceを使�
 
 ## 禁止事項
 指示がない場合にcommitやpushは禁止
+秘密情報は直書きしない。.envに書き、.gitignoreで.envなど秘密情報を除外すること。
+
+mainへの直接pushは禁止(指示があってもdevelop経由にする)

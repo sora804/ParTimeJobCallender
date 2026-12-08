@@ -28,7 +28,7 @@ Staff submit shifts from a monthly calendar; the server confirms them first-come
 I wrote the requirements, the design docs, and the specification myself: the layered architecture, the API boundary between Next.js and FastAPI (I compared three options in `docs-JA/API境界の案.md`), and the concurrency strategy. I used Claude Code to draft the implementation, working under coding rules that I defined.
 
 **Rules grew from chat instructions into a standard.**
-At first I gave instructions in chat. I started with naming: function and variable names must state their purpose. Later I read in a programming book that deeply nested `if` statements are a problem, so I told the AI to use early returns (see `_raise_if_slot_blocked` in `backend/app/services/shift_service.py`). The same happened with functions that took too many arguments: the limit is now 3, and related values are grouped into small types such as `RequestContext` and `ShiftRequest`. Each time I had to repeat a correction, I moved it into `claude.md` as a coding standard, so the AI follows it in every session. The file's git history shows how it grew.
+At first I gave instructions in chat. I started with naming: function and variable names must state their purpose. Later I read in a programming book that deeply nested `if` statements are a problem, so I told the AI to use early returns (see `_raise_if_slot_blocked` in `backend/app/services/shift_service.py`). The same happened with functions that took too many arguments: the limit is now 3, and related values are grouped into small types such as `RequestContext` and `ShiftRequest`. Each time I had to repeat a correction, I moved it into `CLAUDE.md` as a coding standard, so the AI follows it in every session. The file's git history shows how it grew.
 
 **Rules that can be checked by a machine are enforced by tests.**
 Argument count, ASCII-only function names, comment style, and layer dependencies are checked by `test_code_style.py`, `test_architecture.py`, and `codeStyle.test.ts`. The architecture test caught a real violation: `sqlite3` was imported in the repository layer. Naming quality and nesting depth are not machine-checked; I handle those through the rules above and my own review.
@@ -37,7 +37,7 @@ Argument count, ASCII-only function names, comment style, and layer dependencies
 The "no overbooking" rule is verified by a test that sends 6 simultaneous requests to a slot with capacity 3 and expects exactly 3 confirmations.
 
 **The AI never commits on its own.**
-`claude.md` forbids commits and pushes unless I ask, so every change goes into history only by my decision.
+`CLAUDE.md` forbids commits and pushes unless I ask, so every change goes into history only by my decision.
 
 AI sped up writing code. The requirements, the design decisions, and the quality rules were mine.
 
