@@ -4,7 +4,7 @@ A full-stack web app that replaces chat-based shift collection for a small resta
 Staff submit shifts from a monthly calendar; the server confirms them first-come-first-served and never lets a slot go over its limit, even when several people tap at the same time.
 
 > Portfolio project by a junior developer. I designed, built, and tested it end to end (API, database, UI, CI).
-> Language of the UI and the design docs in `docs/` is Japanese.
+> The UI is in Japanese. Design docs are in [docs-EN/](docs-EN/overview.md) (English) and `docs-JA/` (Japanese original).
 
 ## What it does
 
@@ -20,12 +20,12 @@ Staff submit shifts from a monthly calendar; the server confirms them first-come
 - **Layered backend with the rules enforced by a test.** `api -> services -> repositories -> infrastructure`, with a pure `domain` layer. `backend/tests/test_architecture.py` inspects imports and fails the build if a layer breaks the rules.
 - **Business rules live in one place.** Deadlines, Sundays, closed days and capacity are decided on the server (`backend/app/domain/rules.py`). The UI only displays the result, so the two can't disagree.
 - **Safer auth.** Google ID tokens are verified server-side. Sessions are stored in the DB as hashes only, sent as `HttpOnly` cookies, and re-checked on every request, so removing a user takes effect immediately. All login failures return the same response so the allow-list can't be probed.
-- **Same-origin API.** Next.js proxies `/api/*` to FastAPI (`rewrites`), so no CORS and a minimal cookie setup. I compared three options before choosing (`docs/API境界の案.md`).
+- **Same-origin API.** Next.js proxies `/api/*` to FastAPI (`rewrites`), so no CORS and a minimal cookie setup. I compared three options before choosing (`docs-JA/API境界の案.md`).
 - **Code-style rules checked by tests** (e.g. max 3 function arguments), and unit tests for both success and failure cases.
 
 ## How I built it (with AI)
 
-I wrote the requirements, the design docs, and the specification myself: the layered architecture, the API boundary between Next.js and FastAPI (I compared three options in `docs/API境界の案.md`), and the concurrency strategy. I used Claude Code to draft the implementation, working under coding rules that I defined.
+I wrote the requirements, the design docs, and the specification myself: the layered architecture, the API boundary between Next.js and FastAPI (I compared three options in `docs-JA/API境界の案.md`), and the concurrency strategy. I used Claude Code to draft the implementation, working under coding rules that I defined.
 
 **Rules grew from chat instructions into a standard.**
 At first I gave instructions in chat. I started with naming: function and variable names must state their purpose. Later I read in a programming book that deeply nested `if` statements are a problem, so I told the AI to use early returns (see `_raise_if_slot_blocked` in `backend/app/services/shift_service.py`). The same happened with functions that took too many arguments: the limit is now 3, and related values are grouped into small types such as `RequestContext` and `ShiftRequest`. Each time I had to repeat a correction, I moved it into `claude.md` as a coding standard, so the AI follows it in every session. The file's git history shows how it grew.
@@ -56,7 +56,7 @@ AI sped up writing code. The requirements, the design decisions, and the quality
 | --- | --- |
 | `backend/` | FastAPI app, tests, design notes ([backend/README.md](backend/README.md)) |
 | `frontend/` | Next.js app and tests ([frontend/README.md](frontend/README.md)) |
-| `docs/` | Requirements, features, tech-stack decisions, open questions |
+| `docs-JA/`, `docs-EN/` | Requirements, features, tech-stack decisions, open questions (Japanese / English) |
 
 ## Run locally
 

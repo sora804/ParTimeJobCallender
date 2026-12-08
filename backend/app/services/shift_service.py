@@ -76,7 +76,7 @@ def _raise_if_slot_blocked(context: RequestContext, slot_key: str, ignore_deadli
     if ignore_deadline and block_reason == BLOCK_REASON_AFTER_DEADLINE:
         return
 
-    # ブロック: 満員なら、埋まっていたことと別日を案内する（docs/backend: 競合制御）
+    # ブロック: 満員なら、埋まっていたことと別日を案内する（docs-JA/backend: 競合制御）
     if block_reason == BLOCK_REASON_FULL:
         alternatives = slot_service.find_open_slot_keys(context, ALTERNATIVE_SLOT_LIMIT)
         error = DomainError(HTTPStatus.CONFLICT, "slot_full", BLOCK_REASON_MESSAGES[BLOCK_REASON_FULL])

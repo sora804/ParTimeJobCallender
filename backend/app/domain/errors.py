@@ -1,7 +1,7 @@
 """【ドメイン層】業務上のエラー。
 
 なぜ専用の例外: フロントが「同時押下で落ちた（slot_full）」と通常の失敗を区別して表示できるよう、
-エラーを `code`（機械が読む）と `message`（人が読む）で必ず返すため（docs/frontend: エラー表示の区別）。
+エラーを `code`（機械が読む）と `message`（人が読む）で必ず返すため（docs-JA/frontend: エラー表示の区別）。
 """
 
 from typing import Any

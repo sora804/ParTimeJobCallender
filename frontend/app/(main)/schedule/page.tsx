@@ -2,7 +2,7 @@
 
 // シフト表画面。週カレンダー（月曜〜土曜）で名簿と時間を表示する。
 // 週の名簿はサーバー(GET /schedule)から取得する。自分のシフトには「Googleカレンダーに追加」リンクを出す。
-// 自動追加が失敗したときの手動用（docs/frontend）。
+// 自動追加が失敗したときの手動用（docs-JA/frontend）。
 
 import { useState } from "react";
 import { api } from "@/lib/api";

@@ -1,5 +1,5 @@
 // バックエンド(FastAPI)を呼ぶ部品。
-// 呼び先は同じオリジンの `/api/*`。Next.js の rewrites がバックエンドへ転送する（docs/API境界の案.md の案B）。
+// 呼び先は同じオリジンの `/api/*`。Next.js の rewrites がバックエンドへ転送する（docs-JA/API境界の案.md の案B）。
 // なぜ同じオリジン: CORSが要らず、セッションのCookie(HttpOnly)がそのまま送られるため。
 
 import type { ClosedDay, Income, ScheduleDay, Shift, ShiftInput, ShiftTimes, Slot, User } from "./types";

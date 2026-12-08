@@ -2,7 +2,7 @@
 
 方式: Googleの認証結果を確認したあと、サーバー側で独自のセッションを発行する（Cookieに入れるのはAPI層の仕事）。
 なぜサーバー側セッション（DBに保存）: 利用者が約20人と小さく、DBに持つ方式がいちばん単純で、
-ロール変更や許可リストからの削除を次のリクエストから確実に反映できるため（docs/backend/技術スタック.md）。
+ロール変更や許可リストからの削除を次のリクエストから確実に反映できるため（docs-JA/backend/技術スタック.md）。
 HTTP（Cookie・リクエスト）は知らない。トークンの受け渡しは引数と戻り値で行う。
 """
 
@@ -60,7 +60,7 @@ def hash_token(token: str) -> str:
 
 
 def build_login_denied_error(reason: str, email: str | None = None) -> DomainError:
-    """ログインを拒否する例外を作る関数。理由は細かく返さず、すべて同じ応答にする（docs/backend: 拒否時の扱い）。
+    """ログインを拒否する例外を作る関数。理由は細かく返さず、すべて同じ応答にする（docs-JA/backend: 拒否時の扱い）。
     reason: str ログに残す理由（利用者には返さない）。
     email: str | None 試行されたメール（分かれば）。
     戻り値: DomainError 403の例外。raise して使う。

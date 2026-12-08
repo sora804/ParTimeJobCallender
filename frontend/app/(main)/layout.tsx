@@ -2,7 +2,7 @@
 
 // ログイン後の画面の共通枠（ヘッダーとメニュー）。未ログインならログイン画面へ戻す。
 // なぜここで判定: ログイン後の全画面に同じ確認が要るため、route group の共通レイアウトにまとめる。
-// この遷移は見た目上の案内にすぎない。認可の最終判断はバックエンド(FastAPI)で行う（docs/API境界の案.md）。
+// この遷移は見た目上の案内にすぎない。認可の最終判断はバックエンド(FastAPI)で行う（docs-JA/API境界の案.md）。
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";

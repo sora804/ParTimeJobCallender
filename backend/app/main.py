@@ -1,7 +1,7 @@
 """FastAPIアプリの組み立て（各層をつなぐ場所）。
 
 起動: `uv run uvicorn app.main:app`
-フロント(Next.js)は `/api/*` をこのアプリへ転送する想定（docs/API境界の案.md の案B）。
+フロント(Next.js)は `/api/*` をこのアプリへ転送する想定（docs-JA/API境界の案.md の案B）。
 そのため、このアプリのパスには `/api` を付けず、外部に直接公開しない（localhostだけで待ち受ける）。
 層の構成と、データの流れは backend/README.md の「アーキテクチャ」を参照。
 """

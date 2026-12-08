@@ -1,7 +1,7 @@
 """【API層】APIの入出力の型。
 
 なぜここに集める: FastAPIがこの型からOpenAPI（仕様書）を自動で作る。フロントはこの仕様書から型を作れるため、
-コードと仕様書がずれない（docs/backend/技術スタック.md のFastAPIを選んだ理由）。
+コードと仕様書がずれない（docs-JA/backend/技術スタック.md のFastAPIを選んだ理由）。
 """
 
 import re

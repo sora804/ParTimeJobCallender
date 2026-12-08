@@ -25,7 +25,7 @@ const DEV_LOGIN_USERS = [
 ];
 
 // ログイン失敗の原因を、画面に出す案内文にする関数。
-// なぜ拒否の理由を細かく出さない: 許可リストにいるかなどを外から推測されないよう、サーバーも理由を返さない（docs/backend）。
+// なぜ拒否の理由を細かく出さない: 許可リストにいるかなどを外から推測されないよう、サーバーも理由を返さない（docs-JA/backend）。
 // error: unknown ログイン処理で起きたエラー。
 // 戻り値: string 画面に出す案内文。
 function describeLoginError(error: unknown): string {

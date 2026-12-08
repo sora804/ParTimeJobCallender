@@ -1,5 +1,5 @@
 # CD(雛形): バックエンドをVMへSSHでデプロイする。
-# なぜ雛形のみ: ホスティング先が未決定(docs/未決定.md の2)で、動作確認できないため。
+# なぜ雛形のみ: ホスティング先が未決定(docs-JA/未決定.md の2)で、動作確認できないため。
 # なぜ手動実行(workflow_dispatch)のみ: 未設定のまま push で自動実行されて失敗・誤デプロイするのを防ぐため。
 # ホスティングが決まったら、トリガーを push (main) に変えるか、CI成功後の実行に切り替える。
 name: CD (template)
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 必要なSecrets(未設定): DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY
-      # なぜSSH: 定期実行の常駐プロセスが要りサーバーレス不可のため、VMへ直接配置する想定(docs/backend/技術スタック.md)。
+      # なぜSSH: 定期実行の常駐プロセスが要りサーバーレス不可のため、VMへ直接配置する想定(docs-JA/backend/技術スタック.md)。
       - name: SSH鍵を準備
         run: |
           install -m 700 -d ~/.ssh

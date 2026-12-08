@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
       validationLevel: "manual-warning",
     },
   },
-  // `/api/*` をバックエンド(FastAPI)へ転送する（docs/API境界の案.md の案B）。
+  // `/api/*` をバックエンド(FastAPI)へ転送する（docs-JA/API境界の案.md の案B）。
   // なぜ転送: ブラウザからは同じオリジンに見えるため、CORSが要らず、セッションのCookieの設定も最小で済む。
   // バックエンドは外部に公開せず、この転送でだけ届くようにする。
   async rewrites() {
