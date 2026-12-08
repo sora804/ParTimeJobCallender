@@ -2,7 +2,7 @@
 
 from app.domain.user_inputs import SeedUser
 from app.infrastructure.database import Connection
-from app.repositories.base import Row, to_dict, to_dicts
+from app.repositories.base import Row, convert_to_dict, convert_to_dicts
 
 
 def get_user(connection: Connection, email: str) -> Row | None:
@@ -13,7 +13,7 @@ def get_user(connection: Connection, email: str) -> Row | None:
     """
 
     row = connection.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-    return to_dict(row)
+    return convert_to_dict(row)
 
 
 def list_users(connection: Connection) -> list[Row]:
@@ -23,7 +23,7 @@ def list_users(connection: Connection) -> list[Row]:
     """
 
     rows = connection.execute("SELECT * FROM users ORDER BY email").fetchall()
-    return to_dicts(rows)
+    return convert_to_dicts(rows)
 
 
 def insert_user(connection: Connection, new_user: SeedUser) -> None:

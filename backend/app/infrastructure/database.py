@@ -2,7 +2,7 @@
 
 なぜ標準のsqlite3: 規模が小さく（約20人）、ORMを入れるほどでもないため。
 「上限を超えて確定しない」を保証するために、書き込みの開始（BEGIN IMMEDIATE）を自分で制御したい。
-将来PostgreSQLなどへ移す場合は、SQLをこのファイルと repository.py に閉じ込めてあるので、そこだけ直せばよい。
+将来PostgreSQLなどへ移す場合は、SQLをこのファイルと repositories/ に閉じ込めてあるので、そこだけ直せばよい。
 """
 
 import sqlite3

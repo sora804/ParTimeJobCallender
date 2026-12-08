@@ -39,7 +39,7 @@ export function noContent(): FakeResponse {
   return { status: 204 };
 }
 
-// 失敗の応答を作る関数。バックエンドと同じ {code, message} の形にする。追加情報は withExtra で付ける。
+// 失敗の応答を作る関数。バックエンドと同じ {code, message} の形にする。追加情報は addExtra で付ける。
 // status: number HTTPステータス。
 // code: string エラー種別。
 // message: string 説明。
@@ -52,7 +52,7 @@ export function fail(status: number, code: string, message: string): FakeRespons
 // failure: FakeResponse fail で作った応答。
 // extra: Record<string, unknown> 追加情報（例: 別の空き枠の一覧 alternatives）。
 // 戻り値: FakeResponse 追加情報を足した応答。
-export function withExtra(failure: FakeResponse, extra: Record<string, unknown>): FakeResponse {
+export function addExtra(failure: FakeResponse, extra: Record<string, unknown>): FakeResponse {
   return { ...failure, body: { ...(failure.body as Record<string, unknown>), ...extra } };
 }
 

@@ -13,14 +13,11 @@ import { SubmitFailureMessage } from "@/components/submit/SubmitFailureMessage";
 import { api } from "@/lib/api";
 import { formatMonthKey, listVisibleMonthKeys } from "@/lib/dates";
 import { formatDateLabel, formatSlotLabel } from "@/lib/format";
-import { DEFAULT_TIMES, splitSlotKey } from "@/lib/rules";
+import { DEFAULT_TIMES, EMPTY_TIMES, splitSlotKey } from "@/lib/rules";
 import { buildCalendarCellInfo, indexSlotsByKey } from "@/lib/slotDisplay";
-import { toSubmitFailure, type SubmitFailure } from "@/lib/submitFailure";
+import { buildSubmitFailure, type SubmitFailure } from "@/lib/submitFailure";
 import type { Shift, ShiftTimes } from "@/lib/types";
 import { useFetch } from "@/lib/useFetch";
-
-/** 枠を選ぶ前の、入力欄の値。 */
-const EMPTY_TIMES: ShiftTimes = { start_time: "", end_time: "", note: "" };
 
 // シフト提出画面を表示するコンポーネント。
 // 戻り値: JSX 月カレンダーと、日付を押したときのポップアップ（枠の選択・入力・提出）。
@@ -101,7 +98,7 @@ export default function SubmitPage() {
       reloadSlots();
     } catch (error) {
       // ブロック: 失敗を表示する。満員（同時押下で落ちた）なら、最新の人数に更新する
-      const submitFailure = toSubmitFailure(error);
+      const submitFailure = buildSubmitFailure(error);
       setFailure(submitFailure);
       if (submitFailure.isFull) reloadSlots();
     } finally {

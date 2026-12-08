@@ -253,7 +253,7 @@ backend/app/
 ├── main.py                       組み立て: create_app() が設定・DB・ルーター・エラー処理をつなぐ
 ├── config.py                     設定: load_settings() が環境変数から Settings を作る
 ├── api/                          【API層】
-│   ├── dependencies.py           get_request_context / current_user / get_authenticated_request / get_login_request / require_manager
+│   ├── dependencies.py           get_request_context / get_current_user / get_authenticated_request / get_login_request / require_manager
 │   ├── schemas.py                リクエスト・レスポンスの型（OpenAPIの元）
 │   ├── error_handlers.py         DomainError と入力エラーを {code, message} にする
 │   └── routers/
@@ -272,10 +272,10 @@ backend/app/
 │   ├── rules.py                  get_block_reason / get_submission_deadline / get_opening_time ほか
 │   ├── shift_inputs.py           ShiftRequest / ShiftChange / OwnedShift（シフトの入力）
 │   ├── user_inputs.py            SeedUser（利用者の入力）
-│   └── errors.py                 DomainError（status_code, code, message。追加情報は with_extra）
+│   └── errors.py                 DomainError（status_code, code, message。追加情報は add_extra）
 ├── repositories/                 【リポジトリ層】（SQLだけ）
 │   ├── users.py  sessions.py  shifts.py  capacities.py  closed_days.py
-│   └── base.py                   行を辞書にする to_dict / to_dicts
+│   └── base.py                   行を辞書にする convert_to_dict / convert_to_dicts
 └── infrastructure/               【インフラ層】
     ├── database.py               connect / init_db / immediate_transaction / Connection
     └── google_id_token.py        verify_google_id_token（google-auth でGoogleのトークンを検証）
@@ -302,8 +302,8 @@ backend/app/
 ```
 リクエスト（Cookie: session=トークン）
   │
-  ▼ api/routers/*.py の各エンドポイントが Depends(current_user) を持つ
-api/dependencies.py:current_user(request, connection, now)
+  ▼ api/routers/*.py の各エンドポイントが Depends(get_current_user) を持つ
+api/dependencies.py:get_current_user(request, connection, now)
   │   ├─ get_connection(request)  →  infrastructure/database.py:connect(db_path)   … リクエストごとに接続を開き、終わりに閉じる
   │   └─ get_now()                →  domain/rules.py:get_now_jst()                       … テストでは固定の時刻に差し替わる
   ▼ Cookieからトークンを取り出して渡す
@@ -325,7 +325,7 @@ api/dependencies.py:require_manager(user) → services/auth_service.py:ensure_ma
 
 ```
 POST /auth/google  {id_token}
-  ▼ api/routers/auth.py:google_login
+  ▼ api/routers/auth.py:log_in_with_google
   │   app.state.google_verifier（本番は infrastructure/google_id_token.py:verify_google_id_token）と、設定のクライアントIDを渡す
   ▼ services/auth_service.py:login_with_google(context, policy, id_token)
   │   ├─ クライアントID未設定                 → build_login_denied_error()  ─┐
@@ -357,8 +357,8 @@ POST /shifts  {slot_key, start_time, end_time, note}
   │         ├─ services/slot_service.py:get_submit_condition / get_slot_occupancy … 現在時刻・営業しない日と、確定人数・上限（変更が無ければ初期値3）
   │         ├─ domain/rules.py:get_block_reason(slot_key, SubmitCondition(now, closed), SlotOccupancy(count, capacity))
   │         │     日曜 → 営業しない日 → 受付前 → 期限後 → 満員 の順に判定。押せるなら None
-  │         │     ├─ 満員 → DomainError(409, slot_full, ).with_extra(alternatives=slot_service.find_open_slot_keys(...)) … 別の空き枠を最大3件
-  │         │     └─ それ以外 → DomainError(409, slot_blocked).with_extra(reason)
+  │         │     ├─ 満員 → DomainError(409, slot_full, ).add_extra(alternatives=slot_service.find_open_slot_keys(...)) … 別の空き枠を最大3件
+  │         │     └─ それ以外 → DomainError(409, slot_blocked).add_extra(reason)
   │         └─ repositories/shifts.py:insert_shift(connection, request, submitted_at_ms)       … 確定。押下時刻はサーバー時刻のミリ秒
   │           （例外が出たら ROLLBACK、正常なら COMMIT）
   └─ repositories/shifts.py:get_shift(shift_id)                                … 利用者名つきで取り直す
@@ -374,13 +374,13 @@ POST /shifts  {slot_key, start_time, end_time, note}
 PATCH /shifts/{id}  /  DELETE /shifts/{id}
   ▼ api/routers/shifts.py → services/shift_service.py:update_own_shift / cancel_own_shift
   │   with immediate_transaction:
-  │     _get_editable_shift(context, shift_id, user_email)
+  │     _check_own_shift_editable(context, own_shift)
   │       ├─ repositories/shifts.py:get_shift         … 無い／他人のシフト → DomainError(404)（存在を教えない）
   │       └─ domain/rules.py:is_past_deadline          … 期限後 → DomainError(409, deadline_passed)
   │     repositories/shifts.py:update_shift / delete_shift
   ▼ 変更後のシフト（200） / 本文なし（204）
 
-管理者の取消（DELETE /admin/shifts/{id}）は、同じ _get_editable_shift を user_email=None で呼ぶ（本人確認と期限確認を省く）。
+管理者の取消（DELETE /admin/shifts/{id}）は、存在確認の _get_existing_shift だけを呼ぶ（本人確認と期限確認は要らないため）。
 ```
 
 #### 5. 月の枠の一覧（カレンダー表示の元）

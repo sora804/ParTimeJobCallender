@@ -10,6 +10,7 @@ from datetime import date
 from pydantic import BaseModel, Field, field_validator
 
 from app.domain.rules import SlotKey, split_slot_key
+from app.domain.shift_inputs import ShiftChange
 
 _HH_MM_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -57,19 +58,6 @@ class ShiftOut(BaseModel):
     note: str
 
 
-class ShiftCreate(BaseModel):
-    """シフト提出の入力。"""
-
-    slot_key: str
-    start_time: str
-    end_time: str
-    note: str = Field(default="", max_length=NOTE_MAX_LENGTH)
-
-    _check_slot_key = field_validator("slot_key")(_validate_slot_key)
-    _check_start = field_validator("start_time")(_validate_time)
-    _check_end = field_validator("end_time")(_validate_time)
-
-
 class ShiftUpdate(BaseModel):
     """シフト変更の入力（時間と備考）。"""
 
@@ -79,6 +67,21 @@ class ShiftUpdate(BaseModel):
 
     _check_start = field_validator("start_time")(_validate_time)
     _check_end = field_validator("end_time")(_validate_time)
+
+    def build_change(self) -> ShiftChange:
+        """入力を、業務処理に渡す時間と備考にする関数。
+        戻り値: ShiftChange 開始・終了・備考。
+        """
+
+        return ShiftChange(self.start_time, self.end_time, self.note)
+
+
+class ShiftCreate(ShiftUpdate):
+    """シフト提出の入力。時間と備考に、枠を加える。"""
+
+    slot_key: str
+
+    _check_slot_key = field_validator("slot_key")(_validate_slot_key)
 
 
 class AdminShiftCreate(ShiftCreate):

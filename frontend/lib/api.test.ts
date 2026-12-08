@@ -2,7 +2,7 @@
 // API通信の部品のテスト。リクエストの組み立てと、応答・エラーの扱いを確認する。
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { callsTo, fail, installFakeApi, noContent, ok, withExtra } from "@/tests/fakeApi";
+import { callsTo, fail, installFakeApi, noContent, ok, addExtra } from "@/tests/fakeApi";
 import { api, ApiError, describeError, setUnauthorizedHandler } from "./api";
 
 afterEach(() => {
@@ -96,7 +96,7 @@ describe("失敗の応答", () => {
   it("{code, message} を ApiError にして投げ、追加情報は extra に入る", async () => {
     installFakeApi({
       "POST /shifts": () =>
-        withExtra(fail(409, "slot_full", "すでに枠が埋まっていました"), { alternatives: ["2026-11-26-lunch"] }),
+        addExtra(fail(409, "slot_full", "すでに枠が埋まっていました"), { alternatives: ["2026-11-26-lunch"] }),
     });
 
     const error = await api.createShift({ slot_key: "x", start_time: "11:00", end_time: "15:00", note: "" }).catch((error) => error);
@@ -187,14 +187,14 @@ describe("ApiError", () => {
     expect(new ApiError(409, "x", "説明です").extra).toEqual({});
   });
 
-  it("withExtra で付けた追加情報が extra に入り、同じエラーが返る", () => {
+  it("addExtra で付けた追加情報が extra に入り、同じエラーが返る", () => {
     const error = new ApiError(409, "slot_full", "満員です");
-    expect(error.withExtra({ alternatives: ["2026-11-26-lunch"] })).toBe(error);
+    expect(error.addExtra({ alternatives: ["2026-11-26-lunch"] })).toBe(error);
     expect(error.extra).toEqual({ alternatives: ["2026-11-26-lunch"] });
   });
 
-  it("withExtra を2回呼ぶと合わさり、同じキーは後の値で上書きされる", () => {
-    const error = new ApiError(409, "x", "説明").withExtra({ reason: "sunday", note: "a" }).withExtra({ reason: "full" });
+  it("addExtra を2回呼ぶと合わさり、同じキーは後の値で上書きされる", () => {
+    const error = new ApiError(409, "x", "説明").addExtra({ reason: "sunday", note: "a" }).addExtra({ reason: "full" });
     expect(error.extra).toEqual({ reason: "full", note: "a" });
   });
 });

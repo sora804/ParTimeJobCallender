@@ -6,7 +6,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import SubmitPage from "@/app/(main)/submit/page";
 import type { Slot } from "@/lib/types";
-import { callsTo, fail, ok, type Routes, withExtra } from "../fakeApi";
+import { callsTo, fail, ok, type Routes, addExtra } from "../fakeApi";
 import { makeMonthSlots, makeShift } from "../fixtures";
 import { getCalendarCell, renderLoggedIn, setupFixedNow } from "../helpers";
 
@@ -285,7 +285,7 @@ describe("提出に失敗したとき（画面に出る内容）", () => {
       "POST /shifts": () => {
         // 押している間に、他の人が先に確定して満員になった
         confirmed = 3;
-        return withExtra(fail(409, "slot_full", "すでに枠が埋まっていました。別の日を選んでください"), {
+        return addExtra(fail(409, "slot_full", "すでに枠が埋まっていました。別の日を選んでください"), {
           alternatives: ["2026-11-25-dinner", "2026-11-26-lunch"],
         });
       },

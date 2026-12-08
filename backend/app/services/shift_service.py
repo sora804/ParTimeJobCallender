@@ -20,8 +20,7 @@ from app.domain.rules import (
 from app.domain.shift_inputs import OwnedShift, ShiftChange, ShiftRequest
 from app.infrastructure.database import Connection, immediate_transaction
 from app.repositories import shifts as shift_repository
-from app.repositories import users as user_repository
-from app.services import slot_service
+from app.services import slot_service, user_service
 from app.services.request_context import RequestContext
 
 # 満員で落ちた人に案内する、別の空き枠の最大件数。
@@ -80,11 +79,11 @@ def _raise_if_slot_blocked(context: RequestContext, slot_key: str, ignore_deadli
     if block_reason == BLOCK_REASON_FULL:
         alternatives = slot_service.find_open_slot_keys(context, ALTERNATIVE_SLOT_LIMIT)
         error = DomainError(HTTPStatus.CONFLICT, "slot_full", BLOCK_REASON_MESSAGES[BLOCK_REASON_FULL])
-        raise error.with_extra({"alternatives": alternatives})
+        raise error.add_extra({"alternatives": alternatives})
 
     # ブロック: それ以外は、押せない理由を返す
     error = DomainError(HTTPStatus.CONFLICT, "slot_blocked", BLOCK_REASON_MESSAGES[block_reason])
-    raise error.with_extra({"reason": block_reason})
+    raise error.add_extra({"reason": block_reason})
 
 
 def submit_shift(context: RequestContext, request: ShiftRequest, ignore_deadline: bool = False) -> dict[str, Any]:
@@ -123,31 +122,49 @@ def add_shift_as_admin(context: RequestContext, request: ShiftRequest) -> dict[s
 
     # ブロック: 対象の利用者が許可リストにいる有効な人か確認する
     normalized_email = normalize_email(request.user_email)
-    user = user_repository.get_user(context.connection, normalized_email)
-    if user is None or not user["active"]:
+    if user_service.find_active_user(context.connection, normalized_email) is None:
         raise DomainError(HTTPStatus.NOT_FOUND, "user_not_found", "利用者が見つかりません")
 
     # ブロック: 提出と同じ検証で登録する（期限後だけ許可する）
-    return submit_shift(context, request.with_email(normalized_email), ignore_deadline=True)
+    return submit_shift(context, request.replace_email(normalized_email), ignore_deadline=True)
 
 
-def _get_editable_shift(context: RequestContext, shift_id: int, user_email: str | None) -> dict[str, Any]:
-    """変更・取消の対象のシフトを取得し、本人か・期限前かを確認する関数。
-    context: RequestContext DB接続と現在時刻。
+def _get_existing_shift(connection: Connection, shift_id: int) -> dict[str, Any]:
+    """シフトを取得し、存在を確認する関数。
+    connection: Connection DB接続。
     shift_id: int シフトのID。
-    user_email: str | None 操作する利用者。管理者として操作するときは None（本人確認と期限確認を省く）。
-    戻り値: dict 対象のシフト。
+    戻り値: dict 対象のシフト。無ければ DomainError(404)。
     """
 
-    # ブロック: 存在と持ち主を確認する（他人のシフトは「無い」と同じ応答にして、存在を教えない）
-    shift = shift_repository.get_shift(context.connection, shift_id)
-    if shift is None or (user_email is not None and shift["user_email"] != user_email):
-        raise DomainError(HTTPStatus.NOT_FOUND, "shift_not_found", "シフトが見つかりません")
+    shift = shift_repository.get_shift(connection, shift_id)
+    if shift is None:
+        raise _build_shift_not_found_error()
+    return shift
+
+
+def _build_shift_not_found_error() -> DomainError:
+    """シフトが無いときの例外を作る関数。
+    戻り値: DomainError 404の例外。raise して使う。
+    """
+
+    return DomainError(HTTPStatus.NOT_FOUND, "shift_not_found", "シフトが見つかりません")
+
+
+def _check_own_shift_editable(context: RequestContext, own_shift: OwnedShift) -> None:
+    """本人が変更・取消できるシフトか確認する関数。
+    context: RequestContext DB接続と現在時刻。
+    own_shift: OwnedShift シフトのIDと、操作する本人のメール。
+    戻り値: なし。他人のシフトなら DomainError(404)、期限後なら DomainError(409)。
+    """
+
+    # ブロック: 持ち主を確認する（他人のシフトは「無い」と同じ応答にして、存在を教えない）
+    shift = _get_existing_shift(context.connection, own_shift.shift_id)
+    if shift["user_email"] != own_shift.owner_email:
+        raise _build_shift_not_found_error()
 
     # ブロック: 本人の操作は、提出期限前だけ許可する
-    if user_email is not None and is_past_deadline(shift["slot_key"], context.now):
+    if is_past_deadline(shift["slot_key"], context.now):
         raise DomainError(HTTPStatus.CONFLICT, "deadline_passed", "提出期限を過ぎているため変更できません")
-    return shift
 
 
 def update_own_shift(context: RequestContext, own_shift: OwnedShift, change: ShiftChange) -> dict[str, Any]:
@@ -160,7 +177,7 @@ def update_own_shift(context: RequestContext, own_shift: OwnedShift, change: Shi
 
     _validate_time_order(change.start_time, change.end_time)
     with immediate_transaction(context.connection):
-        _get_editable_shift(context, own_shift.shift_id, own_shift.owner_email)
+        _check_own_shift_editable(context, own_shift)
         shift_repository.update_shift(context.connection, own_shift.shift_id, change)
 
     return _get_saved_shift(context.connection, own_shift.shift_id)
@@ -174,7 +191,7 @@ def cancel_own_shift(context: RequestContext, own_shift: OwnedShift) -> None:
     """
 
     with immediate_transaction(context.connection):
-        _get_editable_shift(context, own_shift.shift_id, own_shift.owner_email)
+        _check_own_shift_editable(context, own_shift)
         shift_repository.delete_shift(context.connection, own_shift.shift_id)
 
 
@@ -186,7 +203,7 @@ def cancel_shift_as_admin(context: RequestContext, shift_id: int) -> None:
     """
 
     with immediate_transaction(context.connection):
-        _get_editable_shift(context, shift_id, None)
+        _get_existing_shift(context.connection, shift_id)
         shift_repository.delete_shift(context.connection, shift_id)
 
 

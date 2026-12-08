@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from app.api.dependencies import SESSION_COOKIE_NAME, LoginRequest, current_user, get_connection, get_login_request
+from app.api.dependencies import SESSION_COOKIE_NAME, LoginRequest, get_connection, get_current_user, get_login_request
 from app.api.schemas import DevLoginIn, GoogleLoginIn, UserOut
 from app.infrastructure.database import Connection
 from app.services import auth_service
@@ -39,7 +39,9 @@ def _set_session_cookie(response: Response, token: str, login: LoginRequest) -> 
 
 
 @router.post("/dev-login", response_model=UserOut)
-def dev_login(body: DevLoginIn, response: Response, login: LoginRequest = Depends(get_login_request)) -> dict[str, Any]:
+def log_in_with_dev_email(
+    body: DevLoginIn, response: Response, login: LoginRequest = Depends(get_login_request)
+) -> dict[str, Any]:
     """開発用ログイン。許可リストにいるメールだけでログインする（Googleなし）。
     \f
     body: DevLoginIn ログインするメール。
@@ -52,7 +54,7 @@ def dev_login(body: DevLoginIn, response: Response, login: LoginRequest = Depend
 
 
 @router.post("/google", response_model=UserOut)
-def google_login(
+def log_in_with_google(
     body: GoogleLoginIn, response: Response, login: LoginRequest = Depends(get_login_request)
 ) -> dict[str, Any]:
     """Googleログイン。フロントが受け取ったIDトークンを検証し、許可リストを確認してセッションを発行する。
@@ -82,7 +84,7 @@ def logout(
 
 
 @router.get("/me", response_model=UserOut)
-def get_my_user(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+def get_my_user(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     """ログイン中の自分の情報を返す。画面を開いたときのログイン確認に使う。
     \f
     user: dict ログイン中の利用者。

@@ -9,9 +9,9 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from app.api.dependencies import AuthenticatedRequest, current_user, get_authenticated_request, get_connection
+from app.api.dependencies import AuthenticatedRequest, get_authenticated_request, get_connection, get_current_user
 from app.api.schemas import IncomeOut, ScheduleDay, ShiftCreate, ShiftOut, ShiftUpdate, SlotOut
-from app.domain.shift_inputs import OwnedShift, ShiftChange, ShiftRequest
+from app.domain.shift_inputs import OwnedShift, ShiftRequest
 from app.infrastructure.database import Connection
 from app.services import schedule_service, shift_service, slot_service
 
@@ -45,15 +45,14 @@ def create_shift(
     戻り値: ShiftOut 確定したシフト（201）。
     """
 
-    times = ShiftChange(body.start_time, body.end_time, body.note)
-    request = ShiftRequest(caller.user["email"], body.slot_key, times)
+    request = ShiftRequest(caller.user["email"], body.slot_key, body.build_change())
     return shift_service.submit_shift(caller.context, request)
 
 
 @router.get("/shifts/me", response_model=list[ShiftOut])
 def list_my_shifts(
     connection: Connection = Depends(get_connection),
-    user: dict[str, Any] = Depends(current_user),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     """自分の確定済みシフトの一覧。
     \f
@@ -76,9 +75,8 @@ def update_shift(
     戻り値: ShiftOut 変更後のシフト。
     """
 
-    change = ShiftChange(body.start_time, body.end_time, body.note)
     own_shift = OwnedShift(shift_id, caller.user["email"])
-    return shift_service.update_own_shift(caller.context, own_shift, change)
+    return shift_service.update_own_shift(caller.context, own_shift, body.build_change())
 
 
 @router.delete("/shifts/{shift_id}", status_code=HTTPStatus.NO_CONTENT)
@@ -99,7 +97,7 @@ def cancel_shift(shift_id: int, caller: AuthenticatedRequest = Depends(get_authe
 def get_schedule(
     week: date,
     connection: Connection = Depends(get_connection),
-    _user: dict[str, Any] = Depends(current_user),
+    _user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     """シフト表（週）。月曜〜土曜の6日分を、枠ごとの名簿つきで返す。日曜は休みなので含めない。
     \f
@@ -113,7 +111,7 @@ def get_schedule(
 @router.get("/income", response_model=IncomeOut)
 def get_income(
     connection: Connection = Depends(get_connection),
-    user: dict[str, Any] = Depends(current_user),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """予想収入（後回しの機能）。確定シフトの件数と合計時間を返す（金額への換算はフロント）。
     \f

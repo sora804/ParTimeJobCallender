@@ -3,7 +3,7 @@
 from typing import NamedTuple
 
 from app.infrastructure.database import Connection
-from app.repositories.base import Row, to_dict
+from app.repositories.base import Row, convert_to_dict
 
 
 # 保存するセッション1件分。
@@ -43,7 +43,7 @@ def get_session_with_user(connection: Connection, token_hash: str) -> Row | None
         """,
         (token_hash,),
     ).fetchone()
-    return to_dict(row)
+    return convert_to_dict(row)
 
 
 def delete_session(connection: Connection, token_hash: str) -> None:

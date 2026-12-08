@@ -28,7 +28,7 @@ function readAlternatives(extra: Record<string, unknown>): string[] {
 // 提出で起きたエラーを、表示用の情報にする関数。
 // error: unknown 提出で起きたエラー。
 // 戻り値: SubmitFailure 表示用の情報。
-export function toSubmitFailure(error: unknown): SubmitFailure {
+export function buildSubmitFailure(error: unknown): SubmitFailure {
   // ブロック: 満員で落ちた場合だけ、別の空き枠を案内する
   if (error instanceof ApiError && error.code === SLOT_FULL_CODE) {
     return { message: error.message, isFull: true, alternatives: readAlternatives(error.extra) };

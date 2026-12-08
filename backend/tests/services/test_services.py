@@ -537,3 +537,39 @@ class TestAuthService:
                 context_at(connection), build_login_policy(UNUSED_GOOGLE_CLIENT), "nobody@gmail.com"
             )
         assert error.value.code == "login_denied"
+
+
+class TestFindActiveUser:
+    def test_returns_active_user(self, connection: Connection):
+        """許可リストにいる有効な利用者は返す。"""
+
+        user = user_service.find_active_user(connection, "a@gmail.com")
+        assert user is not None
+        assert user["email"] == "a@gmail.com"
+
+    def test_returns_none_for_unknown_email(self, connection: Connection):
+        """許可リストにいないメールは None。"""
+
+        assert user_service.find_active_user(connection, "nobody@gmail.com") is None
+
+    def test_returns_none_for_inactive_user(self, connection: Connection):
+        """無効化された利用者は None。"""
+
+        connection.execute("UPDATE users SET active = 0 WHERE email = ?", ("a@gmail.com",))
+        assert user_service.find_active_user(connection, "a@gmail.com") is None
+
+
+class TestCancelShiftAsAdmin:
+    def test_cancels_after_deadline(self, connection: Connection):
+        """管理者は、提出期限後でも誰のシフトでも取り消せる。"""
+
+        shift = submit(connection, "a@gmail.com")
+        shift_service.cancel_shift_as_admin(context_at(connection, NOW + timedelta(days=2)), shift["id"])
+        assert shift_service.list_all_shifts(connection) == []
+
+    def test_unknown_shift_is_not_found(self, connection: Connection):
+        """存在しないシフトの取消は 404。"""
+
+        with pytest.raises(DomainError) as raised:
+            shift_service.cancel_shift_as_admin(context_at(connection), 999)
+        assert raised.value.code == "shift_not_found"

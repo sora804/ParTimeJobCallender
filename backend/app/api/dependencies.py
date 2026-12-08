@@ -31,8 +31,7 @@ def get_settings(request: Request) -> Settings:
 def get_connection(request: Request) -> Iterator[Connection]:
     """リクエストごとのDB接続を用意し、終わったら閉じる関数。
     request: Request 今のリクエスト。
-    戻り値: Iterator[Connection]　db接続のinfo
-    使い終わると閉じられる接続。
+    戻り値: Iterator[Connection] 使い終わると閉じられる接続。
     """
 
     connection = connect(request.app.state.settings.db_path)
@@ -62,7 +61,7 @@ def get_request_context(
     return RequestContext(connection=connection, now=now)
 
 
-def current_user(request: Request, context: RequestContext = Depends(get_request_context)) -> dict[str, Any]:
+def get_current_user(request: Request, context: RequestContext = Depends(get_request_context)) -> dict[str, Any]:
     """Cookieのセッションから、ログイン中の利用者を取り出す関数。全APIで使う。
     request: Request 今のリクエスト（Cookieを読む）。
     context: RequestContext DB接続と現在時刻。
@@ -86,7 +85,7 @@ class AuthenticatedRequest:
 
 
 def get_authenticated_request(
-    context: RequestContext = Depends(get_request_context), user: dict[str, Any] = Depends(current_user)
+    context: RequestContext = Depends(get_request_context), user: dict[str, Any] = Depends(get_current_user)
 ) -> AuthenticatedRequest:
     """ログイン中の利用者からのリクエストを作る関数。
     context: RequestContext DB接続と現在時刻。
@@ -126,7 +125,7 @@ def get_login_request(request: Request, context: RequestContext = Depends(get_re
     return LoginRequest(context=context, policy=policy, cookie_secure=settings.cookie_secure)
 
 
-def require_manager(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+def require_manager(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     """店長・管理人だけを通す関数。管理系API（/admin/*）で使う。
     user: dict ログイン中の利用者。
     戻り値: dict 店長・管理人の利用者。それ以外は DomainError(403)。

@@ -16,6 +16,9 @@ DEFAULT_SLOT_CAPACITY = 3
 # 受付開始は、シフト日の何日前からか。
 SUBMISSION_OPENS_DAYS_BEFORE = 7
 
+# 店長・管理人のロール名。権限の確認と削除の禁止で同じ値を使うため。
+MANAGER_ROLE = "manager"
+
 # 利用できるメールアドレスの末尾。Googleアカウントのうち、個人の@gmail.comのみ使う（要件定義）。
 ALLOWED_EMAIL_SUFFIX = "@gmail.com"
 

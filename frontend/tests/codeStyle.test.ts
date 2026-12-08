@@ -27,18 +27,24 @@ export function findFunctionsWithTooManyArgs(source: string): string[] {
   const sourceFile = ts.createSourceFile("source.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const violations: string[] = [];
 
-  // 構文木をたどり、関数の引数を数える関数。
+  // 関数の形をした要素が引数の上限を超えていたら、違反として記録する関数。
   // node: ts.Node 調べる構文木の要素。
-  const visitNode = (node: ts.Node): void => {
+  const recordViolation = (node: ts.Node): void => {
     // ブロック: 関数の形をしたものだけを数える（this 引数は型注釈なので数えない）
-    if (ts.isFunctionLike(node) && "parameters" in node) {
-      const argCount = node.parameters.filter((parameter) => parameter.name.getText(sourceFile) !== "this").length;
-      if (argCount > MAX_FUNCTION_ARGS) {
-        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
-        const name = node.name?.getText(sourceFile) ?? "(anonymous)";
-        violations.push(`${line}:${name}`);
-      }
-    }
+    if (!ts.isFunctionLike(node) || !("parameters" in node)) return;
+    const argCount = node.parameters.filter((parameter) => parameter.name.getText(sourceFile) !== "this").length;
+    if (argCount <= MAX_FUNCTION_ARGS) return;
+
+    // ブロック: 行番号と名前を記録する
+    const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+    const name = node.name?.getText(sourceFile) ?? "(anonymous)";
+    violations.push(`${line}:${name}`);
+  };
+
+  // 構文木をたどり、すべての要素を調べる関数。
+  // node: ts.Node たどり始める構文木の要素。
+  const visitNode = (node: ts.Node): void => {
+    recordViolation(node);
     ts.forEachChild(node, visitNode);
   };
   visitNode(sourceFile);

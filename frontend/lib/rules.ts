@@ -3,7 +3,7 @@
 // 同じ判定を二重に持つと食い違うため、判定は1か所（backend/app/domain/rules.py）に寄せた。
 // ここに残すのは、枠のキーの扱い、表示名、時間入力の初期値、変更・キャンセルのボタンを無効にするための期限判定だけ。
 
-import type { BlockReason, Role, SlotKind } from "./types";
+import type { BlockReason, Role, ShiftTimes, SlotKind } from "./types";
 
 /** 1日の枠の種類を、表示する順（ランチ→ディナー）に並べたもの。 */
 export const SLOT_KINDS_IN_ORDER: SlotKind[] = ["lunch", "dinner"];
@@ -41,6 +41,9 @@ export const DEFAULT_TIMES: Record<SlotKind, { start: string; end: string }> = {
   lunch: { start: "11:00", end: "15:00" },
   dinner: { start: "17:00", end: "22:00" },
 };
+
+/** 時間の入力欄を使う前の、空の値。提出画面と変更画面で共通。 */
+export const EMPTY_TIMES: ShiftTimes = { start_time: "", end_time: "", note: "" };
 
 /** 押せない理由の表示文言。 */
 export const BLOCK_REASON_LABELS: Record<BlockReason, string> = {

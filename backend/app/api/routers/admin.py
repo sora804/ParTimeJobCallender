@@ -20,7 +20,7 @@ from app.api.schemas import (
     UserCreate,
     UserOut,
 )
-from app.domain.shift_inputs import ShiftChange, ShiftRequest
+from app.domain.shift_inputs import ShiftRequest
 from app.domain.user_inputs import SeedUser
 from app.infrastructure.database import Connection
 from app.services import closed_day_service, shift_service, slot_service, user_service
@@ -76,8 +76,8 @@ def add_shift(body: AdminShiftCreate, context: RequestContext = Depends(get_requ
     戻り値: ShiftOut 追加したシフト（201）。
     """
 
-    times = ShiftChange(body.start_time, body.end_time, body.note)
-    return shift_service.add_shift_as_admin(context, ShiftRequest(body.user_email, body.slot_key, times))
+    request = ShiftRequest(body.user_email, body.slot_key, body.build_change())
+    return shift_service.add_shift_as_admin(context, request)
 
 
 @router.get("/users", response_model=list[UserOut])

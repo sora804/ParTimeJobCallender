@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from app.api.error_handlers import register_error_handlers
 from app.api.routers import admin, auth, shifts
 from app.config import Settings, load_settings
+from app.domain.rules import MANAGER_ROLE
 from app.domain.user_inputs import SeedUser
 from app.infrastructure.database import connect, init_db
 from app.infrastructure.google_id_token import GoogleVerifier, verify_google_id_token
@@ -37,7 +38,7 @@ def seed_initial_users(settings: Settings) -> None:
     if settings.seed_dev_data:
         users_to_seed.extend(DEV_SEED_USERS)
     if settings.initial_admin_email:
-        users_to_seed.append(SeedUser(settings.initial_admin_email, "管理人", "manager"))
+        users_to_seed.append(SeedUser(settings.initial_admin_email, "管理人", MANAGER_ROLE))
 
     # ブロック: まだいない人だけ追加する
     connection = connect(settings.db_path)

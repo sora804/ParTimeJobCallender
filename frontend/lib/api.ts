@@ -27,7 +27,7 @@ export class ApiError extends Error {
   code: string;
   extra: Record<string, unknown> = {};
 
-  // エラーを作る関数。追加情報が必要なときは withExtra で付ける。
+  // エラーを作る関数。追加情報が必要なときは addExtra で付ける。
   // status: number HTTPステータス。通信自体に失敗したときは0。
   // code: string 機械が読むエラー種別。
   // message: string 利用者に見せてよい説明。
@@ -42,7 +42,7 @@ export class ApiError extends Error {
   // なぜ別の関数: 追加情報を使うエラーは一部だけなので、作る関数の引数を増やさないため。
   // extra: Record<string, unknown> 追加情報（例: 別の空き枠の一覧 alternatives）。
   // 戻り値: ApiError 追加情報を付けた自分自身。
-  withExtra(extra: Record<string, unknown>): ApiError {
+  addExtra(extra: Record<string, unknown>): ApiError {
     this.extra = { ...this.extra, ...extra };
     return this;
   }
@@ -113,7 +113,7 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
   const { code, message, ...extra } = payload;
   const errorCode = typeof code === "string" ? code : "unknown_error";
   const errorMessage = typeof message === "string" ? message : GENERIC_ERROR_MESSAGE;
-  return new ApiError(response.status, errorCode, errorMessage).withExtra(extra);
+  return new ApiError(response.status, errorCode, errorMessage).addExtra(extra);
 }
 
 // ログインが切れていたら、登録済みの処理（ログイン画面へ戻す）を呼ぶ関数。

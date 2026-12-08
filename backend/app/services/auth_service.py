@@ -14,12 +14,13 @@ from http import HTTPStatus
 from typing import Any, NamedTuple
 
 from app.domain.errors import DomainError
-from app.domain.rules import is_allowed_email, normalize_email
+from app.domain.rules import MANAGER_ROLE, is_allowed_email, normalize_email
 from app.infrastructure.database import Connection
 from app.infrastructure.google_id_token import GoogleVerifier
 from app.repositories import sessions as session_repository
 from app.repositories import users as user_repository
 from app.repositories.sessions import SessionRecord
+from app.services import user_service
 from app.services.request_context import RequestContext
 
 logger = logging.getLogger(__name__)
@@ -70,6 +71,14 @@ def build_login_denied_error(reason: str, email: str | None = None) -> DomainErr
     return DomainError(HTTPStatus.FORBIDDEN, "login_denied", "利用できません")
 
 
+def build_not_logged_in_error() -> DomainError:
+    """未ログインの例外を作る関数。
+    戻り値: DomainError 401の例外。raise して使う。
+    """
+
+    return DomainError(HTTPStatus.UNAUTHORIZED, "not_logged_in", "ログインしてください")
+
+
 def create_session(context: RequestContext, email: str, ttl_days: int) -> str:
     """セッションを作ってトークンを返す関数。
     context: RequestContext DB接続と現在時刻。
@@ -78,6 +87,7 @@ def create_session(context: RequestContext, email: str, ttl_days: int) -> str:
     戻り値: str Cookieに入れるトークン（DBにはハッシュだけ保存する）。
     """
 
+    # ブロック: トークンを作り、ハッシュと有効期限を保存する
     token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
     expires_at = (context.now + timedelta(days=ttl_days)).isoformat()
     session_repository.insert_session(context.connection, SessionRecord(hash_token(token), email, expires_at))
@@ -99,8 +109,8 @@ def login_with_dev_email(context: RequestContext, policy: LoginPolicy, email: st
 
     # ブロック: 許可リストにいる有効な利用者か確認する
     normalized_email = normalize_email(email)
-    user = user_repository.get_user(context.connection, normalized_email)
-    if user is None or not user["active"]:
+    user = user_service.find_active_user(context.connection, normalized_email)
+    if user is None:
         raise build_login_denied_error("dev-login: 許可リスト外", normalized_email)
 
     # ブロック: セッションを発行する
@@ -160,8 +170,8 @@ def authorize_google_user(connection: Connection, claims: dict[str, Any]) -> dic
     email, google_sub = _validate_google_claims(claims)
 
     # ブロック: 許可リストにいて有効か確認する
-    user = user_repository.get_user(connection, email)
-    if user is None or not user["active"]:
+    user = user_service.find_active_user(connection, email)
+    if user is None:
         raise build_login_denied_error("許可リスト外", email)
 
     # ブロック: subを紐付ける（初回）か、照合する（2回目以降）
@@ -203,10 +213,10 @@ def authenticate_session(context: RequestContext, token: str | None) -> dict[str
 
     # ブロック: トークンからセッションを探す
     if not token:
-        raise DomainError(HTTPStatus.UNAUTHORIZED, "not_logged_in", "ログインしてください")
+        raise build_not_logged_in_error()
     session = session_repository.get_session_with_user(context.connection, hash_token(token))
     if session is None:
-        raise DomainError(HTTPStatus.UNAUTHORIZED, "not_logged_in", "ログインしてください")
+        raise build_not_logged_in_error()
 
     # ブロック: 期限切れのセッションは消して拒否する
     if datetime.fromisoformat(session["expires_at"]) <= context.now:
@@ -238,6 +248,6 @@ def ensure_manager(user: dict[str, Any]) -> dict[str, Any]:
     戻り値: dict 店長・管理人の利用者。それ以外は DomainError(403)。
     """
 
-    if user["role"] != "manager":
+    if user["role"] != MANAGER_ROLE:
         raise DomainError(HTTPStatus.FORBIDDEN, "forbidden", "この操作は店長・管理人のみ行えます")
     return user

@@ -70,7 +70,7 @@ def collect_imported_modules(path: Path) -> list[str]:
     return modules
 
 
-def matches(module: str, forbidden: str) -> bool:
+def is_forbidden_module(module: str, forbidden: str) -> bool:
     """モジュール名が、禁止された名前（またはその配下）に当たるか判定する関数。
     module: str importされたモジュール名。
     forbidden: str 禁止された名前（"app.api" など）。
@@ -80,7 +80,7 @@ def matches(module: str, forbidden: str) -> bool:
     return module == forbidden or module.startswith(forbidden + ".")
 
 
-def layer_files(layer: str) -> list[Path]:
+def list_layer_files(layer: str) -> list[Path]:
     """層に属するPythonファイルの一覧を返す関数。
     layer: str 層のディレクトリ名。
     戻り値: list[Path] その層のファイル（__init__.py を除く）。
@@ -89,7 +89,7 @@ def layer_files(layer: str) -> list[Path]:
     return sorted(path for path in (APP_DIR / layer).rglob("*.py") if path.name != "__init__.py")
 
 
-LAYER_FILE_CASES = [(layer, path) for layer in FORBIDDEN_IMPORTS for path in layer_files(layer)]
+LAYER_FILE_CASES = [(layer, path) for layer in FORBIDDEN_IMPORTS for path in list_layer_files(layer)]
 
 
 def test_layer_files_are_found():
@@ -97,7 +97,7 @@ def test_layer_files_are_found():
 
     # ファイルが1つも見つからない（ディレクトリ名の変更など）と、下のテストが何も検査せず通ってしまうため
     for layer in FORBIDDEN_IMPORTS:
-        assert layer_files(layer), f"{layer} 層のファイルが見つかりません"
+        assert list_layer_files(layer), f"{layer} 層のファイルが見つかりません"
 
 
 @pytest.mark.parametrize(
@@ -111,7 +111,7 @@ def test_no_import_breaks_layer_rules(layer: str, path: Path):
         f"{path.relative_to(APP_DIR)} が {module} をimportしています: {reason}"
         for module in imported
         for forbidden, reason in FORBIDDEN_IMPORTS[layer].items()
-        if matches(module, forbidden)
+        if is_forbidden_module(module, forbidden)
     ]
     assert violations == []
 
@@ -133,5 +133,5 @@ def test_checker_detects_violation(tmp_path: Path):
     bad_file = tmp_path / "bad.py"
     bad_file.write_text("from app.repositories import shifts\nimport sqlite3\n", encoding="utf-8")
     imported = collect_imported_modules(bad_file)
-    assert any(matches(module, "app.repositories") for module in imported)
-    assert any(matches(module, "sqlite3") for module in imported)
+    assert any(is_forbidden_module(module, "app.repositories") for module in imported)
+    assert any(is_forbidden_module(module, "sqlite3") for module in imported)

@@ -34,7 +34,7 @@ class ShiftRequest:
     slot_key: str
     times: ShiftChange
 
-    def with_email(self, user_email: str) -> "ShiftRequest":
+    def replace_email(self, user_email: str) -> "ShiftRequest":
         """メールだけを差し替えた新しい入力を作る関数（小文字にそろえたメールに差し替えるため）。
         user_email: str 新しいメール。
         戻り値: ShiftRequest 差し替えた入力。

@@ -2,7 +2,7 @@
 
 from app.domain.shift_inputs import ShiftChange, ShiftRequest
 from app.infrastructure.database import Connection
-from app.repositories.base import Row, to_dict, to_dicts
+from app.repositories.base import Row, convert_to_dict, convert_to_dicts
 
 _SHIFT_WITH_USER_NAME_COLUMNS = """
     shifts.id, shifts.user_email, users.name AS user_name, shifts.slot_key,
@@ -21,7 +21,7 @@ def get_shift(connection: Connection, shift_id: int) -> Row | None:
         f"SELECT {_SHIFT_WITH_USER_NAME_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email WHERE shifts.id = ?",
         (shift_id,),
     ).fetchone()
-    return to_dict(row)
+    return convert_to_dict(row)
 
 
 def list_shifts_by_user(connection: Connection, email: str) -> list[Row]:
@@ -38,7 +38,7 @@ def list_shifts_by_user(connection: Connection, email: str) -> list[Row]:
         """,
         (email,),
     ).fetchall()
-    return to_dicts(rows)
+    return convert_to_dicts(rows)
 
 
 def list_shifts_in_range(connection: Connection, start_date: str, end_date_exclusive: str) -> list[Row]:
@@ -58,7 +58,7 @@ def list_shifts_in_range(connection: Connection, start_date: str, end_date_exclu
         """,
         (start_date, end_date_exclusive),
     ).fetchall()
-    return to_dicts(rows)
+    return convert_to_dicts(rows)
 
 
 def list_all_shifts(connection: Connection) -> list[Row]:
@@ -73,7 +73,7 @@ def list_all_shifts(connection: Connection) -> list[Row]:
         ORDER BY shifts.slot_key, shifts.submitted_at_ms, shifts.id
         """
     ).fetchall()
-    return to_dicts(rows)
+    return convert_to_dicts(rows)
 
 
 def count_shifts_in_slot(connection: Connection, slot_key: str) -> int:

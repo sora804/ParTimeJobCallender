@@ -4,7 +4,7 @@ from http import HTTPStatus
 from typing import Any
 
 from app.domain.errors import DomainError
-from app.domain.rules import is_allowed_email, normalize_email
+from app.domain.rules import MANAGER_ROLE, is_allowed_email, normalize_email
 from app.domain.user_inputs import SeedUser
 from app.infrastructure.database import Connection
 from app.repositories import users as user_repository
@@ -17,6 +17,19 @@ def list_users(connection: Connection) -> list[dict[str, Any]]:
     """
 
     return user_repository.list_users(connection)
+
+
+def find_active_user(connection: Connection, email: str) -> dict[str, Any] | None:
+    """許可リストにいる有効な利用者を探す関数。ログインと手動追加で同じ条件を使うために共通化する。
+    connection: Connection DB接続。
+    email: str 小文字にそろえたメール。
+    戻り値: dict | None 有効な利用者。いない・無効なら None。
+    """
+
+    user = user_repository.get_user(connection, email)
+    if user is None or not user["active"]:
+        return None
+    return user
 
 
 def add_user(connection: Connection, new_user: SeedUser) -> dict[str, Any]:
@@ -52,7 +65,7 @@ def remove_user(connection: Connection, target_email: str) -> None:
     # ブロック: 削除する相手が店長・管理人なら拒否する
     normalized_email = normalize_email(target_email)
     user = user_repository.get_user(connection, normalized_email)
-    if user is not None and user["role"] == "manager":
+    if user is not None and user["role"] == MANAGER_ROLE:
         raise DomainError(HTTPStatus.CONFLICT, "cannot_delete_manager", "店長・管理人は削除できません")
 
     # ブロック: 削除する
