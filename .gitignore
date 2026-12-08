@@ -14,3 +14,9 @@ backend/data/
 *.db
 *.db-wal
 *.db-shm
+
+# 環境変数のファイル（秘密情報や個人情報が入るため、どのフォルダでもGitに入れない）
+.env*
+# 秘密情報を含まない設定の見本・開発用の設定は、Gitに入れる
+!.env.example
+!.env.development

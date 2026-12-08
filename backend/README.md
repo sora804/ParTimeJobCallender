@@ -462,6 +462,12 @@ SHIFT_DEV_LOGIN=1 SHIFT_SEED_DEV_DATA=1 SHIFT_COOKIE_SECURE=0 uv run uvicorn app
 | `SHIFT_COOKIE_SECURE` | `1` | CookieにSecureを付ける。http（ローカル）で試すときだけ `0` |
 | `SHIFT_SESSION_TTL_DAYS` | `14` | セッションの有効日数 |
 
+`.env` ファイルで渡す場合は、`.env.example` をコピーして `.env` を作り、次のように起動する。バックエンドは指定がないと `.env` を読まない。`.env` は秘密情報が入るためGitに入れない。
+
+```
+uv run uvicorn app.main:app --reload --env-file .env
+```
+
 ### 設計の判断と理由
 
 | 判断 | 理由 |

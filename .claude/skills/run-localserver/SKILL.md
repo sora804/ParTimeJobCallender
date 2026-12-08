@@ -28,15 +28,13 @@ npm install
 
 - 理由: `package.json` に書かれた依存パッケージ（アプリが使う外部の部品）が無いと起動できないため。
 - バックエンドは不要。`uv run`（`uv` はPythonの部品と実行環境を管理するツール）が、必要な部品を自動でそろえるため。
+- `backend/.env`（環境変数を書くファイル）が無ければ、`backend/.env.example` をコピーして作り、下の「環境変数」の3行の先頭の `#` を外す。理由: `.env` はGitに入れないので、取得した直後は存在しないため。
 
 ### 1. ターミナル①: バックエンド（ポート8000）
 
 ```powershell
 cd C:\Users\sorat\project\partTimeJobCallender\backend
-$env:SHIFT_DEV_LOGIN = "1"
-$env:SHIFT_SEED_DEV_DATA = "1"
-$env:SHIFT_COOKIE_SECURE = "0"
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload --env-file .env
 ```
 
 | 部分 | 意味と理由 |
@@ -46,6 +44,7 @@ uv run uvicorn app.main:app --reload
 | `uvicorn` | FastAPIを動かすWebサーバー |
 | `app.main:app` | `app/main.py` の `app` を起動する指定 |
 | `--reload` | コードを保存すると自動で再起動する。開発中に手で再起動しなくて済む |
+| `--env-file .env` | `backend/.env` の環境変数を読み込む。指定しないと読まれない |
 
 ### 2. ターミナル②: フロントエンド（ポート3000）
 
@@ -67,7 +66,7 @@ http://localhost:3000 を開き、「バイトとしてログイン」か「店�
 
 ## 環境変数
 
-環境変数は、プログラムの外から渡す設定値。読み込む処理は `backend/app/config.py` の `load_settings`。
+環境変数は、プログラムの外から渡す設定値。ローカルでは `backend/.env` に書く（理由: 起動のたびに入力しなくて済むため）。読み込む処理は `backend/app/config.py` の `load_settings`。
 
 | 変数 | 設定する理由 |
 | --- | --- |
@@ -76,14 +75,14 @@ http://localhost:3000 を開き、「バイトとしてログイン」か「店�
 | `SHIFT_COOKIE_SECURE=0` | Cookie（ログイン状態を覚える小さなデータ）の「HTTPS専用」指定を外すため。ローカル環境は暗号化なしの `http` を使う |
 
 - **この3つはローカル開発専用。本番では設定しない。** `SHIFT_DEV_LOGIN=1` のままだと、登録済みのメールアドレスを知っている人なら誰でもログインできるため。
-- `$env:` の値は、そのターミナルを閉じるまで有効。新しいターミナルでは再設定する。
-- `backend/README.md` の `変数=1 uv run ...` という書き方はbash用で、PowerShellではエラーになる。
+- `.env` を書き換えたら、バックエンドを止めて起動し直す。理由: `.env` は起動時に読み込むため。
+- 同じ名前の `$env:` がターミナルに残っていると、`.env` よりそちらが優先される。
 - フロントの開発用ログインボタンは、`frontend/.env.development` の `NEXT_PUBLIC_DEV_LOGIN=1` で表示される。`npm run dev` が自動で読み込むので、設定は不要。
 
 ## Claudeが起動する場合
 
 - 2つのコマンドは、それぞれ別のツール呼び出しで `run_in_background`（裏で動かし続ける指定）を使う。理由: サーバーは自分では終了しないため、通常の実行だと次の作業に進めない。
-- バックエンドの環境変数は、起動コマンドと同じ呼び出しで設定する。理由: 呼び出しをまたぐと、設定した値が残らないため。
+- バックエンドは `--env-file .env` を付けて起動する。`.env` が無ければ手順0で作る。既にある `.env` は上書きしない。理由: 利用者が入れた値が消えるため。
 - 起動後、出力を確認し、http://localhost:8000/docs と http://localhost:3000 が応答することを確かめてから報告する。理由: コマンドを実行しただけでは、起動に成功したか分からないため。
 
 ## うまく動かないとき
@@ -91,5 +90,5 @@ http://localhost:3000 を開き、「バイトとしてログイン」か「店�
 | 症状 | 対処 |
 | --- | --- |
 | 画面で通信エラーが出る | バックエンドが動いているか確認する。http://localhost:8000/docs でAPIの一覧が開けば起動している |
-| ログインできない | バックエンドを止め、3つの環境変数を設定してから起動し直す |
+| ログインできない | `backend/.env` の3つの値を確認し、`--env-file .env` を付けて起動し直す |
 | ポートが使用中と出る | 以前起動したサーバーが残っていないか確認する。Next.jsは別の番号で起動することがあるので、表示されたURLを開く |
