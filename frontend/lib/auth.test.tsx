@@ -13,12 +13,15 @@ afterEach(() => {
   setUnauthorizedHandler(null);
 });
 
-const wrapper = ({ children }: { children: ReactNode }) => <AuthProvider>{children}</AuthProvider>;
+// 調べるフックを、ログイン状態の提供元で包む関数。
+// props: { children: ReactNode } 包む中身。
+// 戻り値: JSX AuthProvider で包んだ中身。
+const wrapWithAuthProvider = ({ children }: { children: ReactNode }) => <AuthProvider>{children}</AuthProvider>;
 
 describe("最初のログイン確認", () => {
   it("確認が終わるまでは loading で、ログイン済みなら利用者が入る", async () => {
     installFakeApi({ "GET /auth/me": () => ok(WORKER_USER) });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
     expect(result.current.status).toBe("loading");
 
     await waitFor(() => expect(result.current.status).toBe("ready"));
@@ -27,7 +30,7 @@ describe("最初のログイン確認", () => {
 
   it("未ログイン(401)なら、利用者は null で ready になる", async () => {
     installFakeApi({ "GET /auth/me": () => fail(401, "not_logged_in", "ログインしてください") });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
 
     await waitFor(() => expect(result.current.status).toBe("ready"));
     expect(result.current.user).toBeNull();
@@ -37,7 +40,7 @@ describe("最初のログイン確認", () => {
 
   it("通信に失敗しても、未ログインとして ready になる（画面が止まらない）", async () => {
     installFakeApi({ "GET /auth/me": () => fail(502, "unknown_error", "エラー") });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
 
     await waitFor(() => expect(result.current.status).toBe("ready"));
     expect(result.current.user).toBeNull();
@@ -50,7 +53,7 @@ describe("ログイン", () => {
       "GET /auth/me": () => fail(401, "not_logged_in", "ログインしてください"),
       "POST /auth/dev-login": () => ok(WORKER_USER),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
     await waitFor(() => expect(result.current.status).toBe("ready"));
 
     await act(async () => {
@@ -66,7 +69,7 @@ describe("ログイン", () => {
       "GET /auth/me": () => fail(401, "not_logged_in", "ログインしてください"),
       "POST /auth/google": () => ok(WORKER_USER),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
     await waitFor(() => expect(result.current.status).toBe("ready"));
 
     await act(async () => {
@@ -82,7 +85,7 @@ describe("ログイン", () => {
       "GET /auth/me": () => fail(401, "not_logged_in", "ログインしてください"),
       "POST /auth/dev-login": () => fail(403, "login_denied", "利用できません"),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
     await waitFor(() => expect(result.current.status).toBe("ready"));
 
     let thrown: unknown;
@@ -101,7 +104,7 @@ describe("ログアウト", () => {
       "GET /auth/me": () => ok(WORKER_USER),
       "POST /auth/logout": () => noContent(),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
     await waitFor(() => expect(result.current.user).not.toBeNull());
 
     await act(async () => {
@@ -117,7 +120,7 @@ describe("ログアウト", () => {
       "GET /auth/me": () => ok(WORKER_USER),
       "POST /auth/logout": () => fail(500, "unknown_error", "エラー"),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
     await waitFor(() => expect(result.current.user).not.toBeNull());
 
     await act(async () => {
@@ -134,7 +137,7 @@ describe("ログインが切れたとき", () => {
       "GET /auth/me": () => ok(WORKER_USER),
       "GET /income": () => fail(401, "session_expired", "ログインの有効期限が切れました。もう一度ログインしてください"),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
     await waitFor(() => expect(result.current.user).not.toBeNull());
 
     const { api } = await import("./api");
@@ -152,7 +155,7 @@ describe("ログインが切れたとき", () => {
       "GET /income": () => fail(401, "session_expired", "期限切れです"),
       "POST /auth/dev-login": () => ok(WORKER_USER),
     });
-    const { result } = renderHook(() => useAuth(), { wrapper });
+    const { result } = renderHook(() => useAuth(), { wrapper: wrapWithAuthProvider });
     await waitFor(() => expect(result.current.user).not.toBeNull());
     const { api } = await import("./api");
     await act(async () => {

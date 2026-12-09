@@ -15,7 +15,7 @@ setupFixedNow();
 // 自分のシフトの一覧を返す偽のルートを作る関数。後から中身を差し替えられる。
 // shifts: Shift[] 返すシフト。
 // 戻り値: { routes: Routes; store: { shifts: Shift[] } } ルートと、差し替え用の入れ物。
-function myShiftsRoutes(shifts: Shift[]) {
+function buildMyShiftsRoutes(shifts: Shift[]) {
   const store = { shifts };
   const routes: Routes = { "GET /shifts/me": () => ok(store.shifts) };
   return { routes, store };
@@ -23,7 +23,7 @@ function myShiftsRoutes(shifts: Shift[]) {
 
 describe("シフト変更画面の表示", () => {
   it("自分の確定済みシフトを、期限つきで表示する", async () => {
-    const { routes } = myShiftsRoutes([makeShift({ id: 1, note: "メモ" })]);
+    const { routes } = buildMyShiftsRoutes([makeShift({ id: 1, note: "メモ" })]);
     await renderLoggedIn(<ChangePage />, { routes });
 
     expect(await screen.findByText("11/27(金) ランチ")).toBeTruthy();
@@ -33,6 +33,7 @@ describe("シフト変更画面の表示", () => {
   });
 
   it("取得するまでは「読み込み中」を出す", async () => {
+    // 止めておいた応答・操作を終わらせる関数。中身は後で入れる。
     let release: () => void = () => undefined;
     await renderLoggedIn(<ChangePage />, {
       routes: {
@@ -48,13 +49,13 @@ describe("シフト変更画面の表示", () => {
   });
 
   it("シフトが無いときは、その旨を出す", async () => {
-    const { routes } = myShiftsRoutes([]);
+    const { routes } = buildMyShiftsRoutes([]);
     await renderLoggedIn(<ChangePage />, { routes });
     expect(await screen.findByText("確定済みのシフトはありません。")).toBeTruthy();
   });
 
   it("枠の順（日付順）に並べる", async () => {
-    const { routes } = myShiftsRoutes([
+    const { routes } = buildMyShiftsRoutes([
       makeShift({ id: 2, slot_key: "2026-11-28-lunch" }),
       makeShift({ id: 1, slot_key: "2026-11-26-dinner" }),
     ]);
@@ -72,7 +73,7 @@ describe("シフト変更画面の表示", () => {
   });
 
   it("期限前はボタンが有効", async () => {
-    const { routes } = myShiftsRoutes([makeShift()]);
+    const { routes } = buildMyShiftsRoutes([makeShift()]);
     await renderLoggedIn(<ChangePage />, { routes });
     expect(((await screen.findByRole("button", { name: "シフト変更" })) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "キャンセル" }) as HTMLButtonElement).disabled).toBe(false);
@@ -81,7 +82,7 @@ describe("シフト変更画面の表示", () => {
   it("提出期限を過ぎていると、バッジが「期限後」になりボタンが無効になる", async () => {
     // 期限(11/27 0:00)を過ぎた時刻にしてから、画面を開く
     vi.setSystemTime(new Date(2026, 10, 27, 0, 0, 1));
-    const { routes } = myShiftsRoutes([makeShift()]);
+    const { routes } = buildMyShiftsRoutes([makeShift()]);
     await renderLoggedIn(<ChangePage />, { routes });
 
     expect(await screen.findByText("期限後")).toBeTruthy();
@@ -91,7 +92,7 @@ describe("シフト変更画面の表示", () => {
 
   it("期限の直前なら、ボタンはまだ有効", async () => {
     vi.setSystemTime(new Date(2026, 10, 26, 23, 59, 59));
-    const { routes } = myShiftsRoutes([makeShift()]);
+    const { routes } = buildMyShiftsRoutes([makeShift()]);
     await renderLoggedIn(<ChangePage />, { routes });
 
     expect(await screen.findByText("期限 11/27 00:00")).toBeTruthy();
@@ -101,7 +102,7 @@ describe("シフト変更画面の表示", () => {
 
 describe("時間の変更", () => {
   it("時間と備考を送り、保存したら編集欄を閉じて、一覧を取得し直す", async () => {
-    const { routes, store } = myShiftsRoutes([makeShift({ id: 7 })]);
+    const { routes, store } = buildMyShiftsRoutes([makeShift({ id: 7 })]);
     const { calls } = await renderLoggedIn(<ChangePage />, {
       routes: {
         ...routes,
@@ -126,7 +127,7 @@ describe("時間の変更", () => {
   });
 
   it("サーバーが拒否したら、説明を出して編集欄を開いたままにする", async () => {
-    const { routes } = myShiftsRoutes([makeShift({ id: 7 })]);
+    const { routes } = buildMyShiftsRoutes([makeShift({ id: 7 })]);
     await renderLoggedIn(<ChangePage />, {
       routes: {
         ...routes,
@@ -142,7 +143,7 @@ describe("時間の変更", () => {
   });
 
   it("サーバー側で期限後と判断されたら、その説明を出す（画面のボタンが有効でも、サーバーが最終判断）", async () => {
-    const { routes } = myShiftsRoutes([makeShift({ id: 7 })]);
+    const { routes } = buildMyShiftsRoutes([makeShift({ id: 7 })]);
     await renderLoggedIn(<ChangePage />, {
       routes: {
         ...routes,
@@ -156,7 +157,7 @@ describe("時間の変更", () => {
   });
 
   it("「やめる」で、送らずに編集欄を閉じる", async () => {
-    const { routes } = myShiftsRoutes([makeShift({ id: 7 })]);
+    const { routes } = buildMyShiftsRoutes([makeShift({ id: 7 })]);
     const { calls } = await renderLoggedIn(<ChangePage />, { routes });
     fireEvent.click(await screen.findByRole("button", { name: "シフト変更" }));
     fireEvent.change(screen.getByLabelText("終了"), { target: { value: "14:00" } });
@@ -171,7 +172,7 @@ describe("時間の変更", () => {
 describe("キャンセル", () => {
   it("確認でOKするとサーバーに送り、一覧を取得し直して、シフトが無くなる", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    const { routes, store } = myShiftsRoutes([makeShift({ id: 7 })]);
+    const { routes, store } = buildMyShiftsRoutes([makeShift({ id: 7 })]);
     const { calls } = await renderLoggedIn(<ChangePage />, {
       routes: {
         ...routes,
@@ -190,7 +191,7 @@ describe("キャンセル", () => {
 
   it("確認でやめると、送らず、シフトは残る", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
-    const { routes } = myShiftsRoutes([makeShift({ id: 7 })]);
+    const { routes } = buildMyShiftsRoutes([makeShift({ id: 7 })]);
     const { calls } = await renderLoggedIn(<ChangePage />, { routes });
 
     fireEvent.click(await screen.findByRole("button", { name: "キャンセル" }));
@@ -201,7 +202,7 @@ describe("キャンセル", () => {
 
   it("サーバーが拒否したら、説明を出して、シフトは残る", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    const { routes } = myShiftsRoutes([makeShift({ id: 7 })]);
+    const { routes } = buildMyShiftsRoutes([makeShift({ id: 7 })]);
     await renderLoggedIn(<ChangePage />, {
       routes: {
         ...routes,

@@ -5,11 +5,11 @@
 // 自動追加が失敗したときの手動用（docs-JA/frontend）。
 
 import { useState } from "react";
+import { CalendarLinkList } from "@/components/schedule/CalendarLinkList";
+import { DayRosterCard } from "@/components/schedule/DayRosterCard";
 import { api } from "@/lib/api";
 import { addDays, DAYS_PER_WEEK, formatDateKey, parseDateKey } from "@/lib/dates";
-import { formatDateWithWeekday, formatMonthDay, formatSlotLabel } from "@/lib/format";
-import { buildGoogleCalendarUrl } from "@/lib/googleCalendar";
-import { SLOT_KIND_LABELS, SLOT_KINDS_IN_ORDER } from "@/lib/rules";
+import { formatMonthDay } from "@/lib/format";
 import { sortShiftsBySlot } from "@/lib/shifts";
 import type { ScheduleDay } from "@/lib/types";
 import { useFetch } from "@/lib/useFetch";
@@ -64,44 +64,12 @@ export default function SchedulePage() {
 
       {/* ブロック: 日ごとの名簿（日曜は休みのため、サーバーも返さない） */}
       {scheduleDays?.map((scheduleDay) => (
-        <div key={scheduleDay.date} className="card">
-          <strong>{formatDateWithWeekday(parseDateKey(scheduleDay.date))}</strong>
-          <table className="spaced-top-s">
-            <tbody>
-              {SLOT_KINDS_IN_ORDER.map((slotKind) => {
-                const members = scheduleDay[slotKind];
-                return (
-                  <tr key={slotKind}>
-                    <th className="schedule-kind-header">{SLOT_KIND_LABELS[slotKind]}</th>
-                    <td>
-                      {members.length === 0 && <span className="muted">なし</span>}
-                      {members.map((member) => (
-                        <div key={member.id}>
-                          {member.user_name}　{member.start_time}〜{member.end_time}
-                        </div>
-                      ))}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DayRosterCard key={scheduleDay.date} scheduleDay={scheduleDay} />
       ))}
 
       {/* ブロック: 自分のシフトをGoogleカレンダーへ手動追加する */}
       <h2>自分のシフトをGoogleカレンダーに追加</h2>
-      {myShifts.length === 0 && <p className="muted">確定済みのシフトはありません。</p>}
-      {myShifts.map((shift) => (
-        <div key={shift.id} className="row-between card">
-          <span>
-            {formatSlotLabel(shift.slot_key)} {shift.start_time}〜{shift.end_time}
-          </span>
-          <a className="button-link" href={buildGoogleCalendarUrl(shift)} target="_blank" rel="noopener noreferrer">
-            Googleカレンダーに追加
-          </a>
-        </div>
-      ))}
+      <CalendarLinkList shifts={myShifts} />
     </>
   );
 }

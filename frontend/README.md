@@ -84,7 +84,7 @@ LINEボットのチャットは費用がかかるため、操作は極力Webサ�
 
 ## コードの置き場所と決まり
 - `app/`: 画面だけ。ページのファイルは default export 以外を出さない（Next.js の決まり）。
-- `components/`: 画面の部品。管理画面のタブは `components/admin/`、提出画面の部品は `components/submit/`、変更画面の部品は `components/change/`。理由: 1ファイル1目的にするため。
+- `components/`: 画面の部品。管理画面のタブは `components/admin/`、提出画面の部品は `components/submit/`、変更画面の部品は `components/change/`、ログイン画面の部品は `components/login/`、シフト表画面の部品は `components/schedule/`。理由: 1ファイル1目的にするため。
 - `lib/`: 描画と切り離した関数（表示の読み替え・書式・API）。理由: 単体テストしやすくするため。
 - 「実行中はボタン無効・成功でエラー表示を消す・失敗で理由を出す」は `lib/useApiAction.ts` に共通化。理由: 画面ごとに書くと食い違うため。
 - 関数の引数は3つまで（CLAUDE.md）。`tests/codeStyle.test.ts` で守る。

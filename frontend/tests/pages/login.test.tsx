@@ -160,6 +160,7 @@ describe("ログインに失敗したとき（画面に出る内容）", () => {
 
   it("ログイン処理の最中は、ボタンを押せない（二重送信を防ぐ）", async () => {
     vi.stubEnv("NEXT_PUBLIC_DEV_LOGIN", "1");
+    // 止めておいた応答・操作を終わらせる関数。中身は後で入れる。
     let release: () => void = () => undefined;
     renderLoggedOut(<LoginPage />, {
       routes: {

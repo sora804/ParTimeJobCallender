@@ -41,7 +41,7 @@ const MY_SHIFT = makeShift({ id: 1, slot_key: "2026-11-27-lunch" });
 
 // シフト表の画面で使う偽のルートを作る関数。
 // 戻り値: Routes 週のシフト表と、自分のシフトの応答。
-function scheduleRoutes(): Routes {
+function buildScheduleRoutes(): Routes {
   return {
     "GET /schedule": (request) => ok(buildSchedule(request.query.get("week") ?? "2026-11-24", [MY_SHIFT, OTHER_SHIFT])),
     "GET /shifts/me": () => ok([MY_SHIFT]),
@@ -50,7 +50,7 @@ function scheduleRoutes(): Routes {
 
 describe("シフト表画面", () => {
   it("今週の月曜〜土曜の6日を、サーバーから取得して表示し、日曜は表示しない", async () => {
-    const { calls } = await renderLoggedIn(<SchedulePage />, { routes: scheduleRoutes() });
+    const { calls } = await renderLoggedIn(<SchedulePage />, { routes: buildScheduleRoutes() });
 
     expect(await screen.findByText("11/23 〜 11/28")).toBeTruthy();
     for (const label of ["11/23(月)", "11/24(火)", "11/25(水)", "11/26(木)", "11/27(金)", "11/28(土)"]) {
@@ -61,10 +61,11 @@ describe("シフト表画面", () => {
   });
 
   it("取得するまでは、週の見出しを「読み込み中」にする", async () => {
+    // 止めておいた応答・操作を終わらせる関数。中身は後で入れる。
     let release: () => void = () => undefined;
     await renderLoggedIn(<SchedulePage />, {
       routes: {
-        ...scheduleRoutes(),
+        ...buildScheduleRoutes(),
         "GET /schedule": () =>
           new Promise((resolve) => {
             release = () => resolve(ok(buildSchedule("2026-11-24", [])));
@@ -77,7 +78,7 @@ describe("シフト表画面", () => {
   });
 
   it("枠ごとに、名簿と時間を表示する。誰もいない枠は「なし」", async () => {
-    await renderLoggedIn(<SchedulePage />, { routes: scheduleRoutes() });
+    await renderLoggedIn(<SchedulePage />, { routes: buildScheduleRoutes() });
     await screen.findByText("11/23 〜 11/28");
 
     // 名前と時間は別々のテキストノードになるため、行ごとの textContent で比べる
@@ -89,13 +90,13 @@ describe("シフト表画面", () => {
 
   it("取得に失敗したら、エラーを出す", async () => {
     await renderLoggedIn(<SchedulePage />, {
-      routes: { ...scheduleRoutes(), "GET /schedule": () => fail(500, "unknown_error", "サーバーでエラーが起きました") },
+      routes: { ...buildScheduleRoutes(), "GET /schedule": () => fail(500, "unknown_error", "サーバーでエラーが起きました") },
     });
     expect(await screen.findByText("サーバーでエラーが起きました")).toBeTruthy();
   });
 
   it("次の週・前の週ボタンで、その週をサーバーから取得し直す", async () => {
-    const { calls } = await renderLoggedIn(<SchedulePage />, { routes: scheduleRoutes() });
+    const { calls } = await renderLoggedIn(<SchedulePage />, { routes: buildScheduleRoutes() });
     await screen.findByText("11/23 〜 11/28");
 
     fireEvent.click(screen.getByRole("button", { name: "次の週" }));
@@ -110,7 +111,7 @@ describe("シフト表画面", () => {
   });
 
   it("自分のシフトに、Googleカレンダーへの追加リンクを出す", async () => {
-    await renderLoggedIn(<SchedulePage />, { routes: scheduleRoutes() });
+    await renderLoggedIn(<SchedulePage />, { routes: buildScheduleRoutes() });
     const link = await screen.findByRole("link", { name: "Googleカレンダーに追加" });
     const url = new URL(link.getAttribute("href")!);
 
@@ -125,7 +126,7 @@ describe("シフト表画面", () => {
   });
 
   it("自分のシフトが無ければ、リンクを出さず、その旨を出す", async () => {
-    await renderLoggedIn(<SchedulePage />, { routes: { ...scheduleRoutes(), "GET /shifts/me": () => ok([]) } });
+    await renderLoggedIn(<SchedulePage />, { routes: { ...buildScheduleRoutes(), "GET /shifts/me": () => ok([]) } });
     expect(await screen.findByText("確定済みのシフトはありません。")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Googleカレンダーに追加" })).toBeNull();
   });
@@ -161,6 +162,7 @@ describe("予想収入画面", () => {
   });
 
   it("取得するまでは「読み込み中」を出す", async () => {
+    // 止めておいた応答・操作を終わらせる関数。中身は後で入れる。
     let release: () => void = () => undefined;
     await renderLoggedIn(<IncomePage />, {
       routes: {

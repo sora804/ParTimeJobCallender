@@ -39,6 +39,7 @@ describe("useApiAction", () => {
 
   it("実行中は isBusy が true になる", async () => {
     const { result } = renderHook(() => useApiAction(vi.fn()));
+    // 止めておいた応答・操作を終わらせる関数。中身は後で入れる。
     let finish: () => void = () => undefined;
 
     // ブロック: 終わらない操作を始めて、実行中の状態を確認する

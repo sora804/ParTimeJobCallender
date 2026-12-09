@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.domain.rules import JST
 from app.domain.shift_inputs import ShiftChange
-from tests.conftest import MANAGER, OTHER_WORKER, WORKER, login_client, shift_body
+from tests.conftest import MANAGER, OTHER_WORKER, WORKER, build_shift_body, login_client
 
 OPEN_LUNCH = "2026-11-25-lunch"
 OPEN_DINNER = "2026-11-25-dinner"
@@ -27,7 +27,7 @@ def fill_slot(app, slot_key: str, emails: list[str]) -> None:
 
     for email in emails:
         with login_client(app, email) as client:
-            response = client.post("/shifts", json=shift_body(slot_key))
+            response = client.post("/shifts", json=build_shift_body(slot_key))
             assert response.status_code == 201, response.text
 
 
@@ -35,7 +35,7 @@ class TestCreateShift:
     def test_submit_to_open_slot_is_confirmed(self, worker):
         """空きのある枠に提出すると確定する。"""
 
-        response = worker.post("/shifts", json=shift_body(OPEN_LUNCH, ShiftChange("11:00", "15:00", "よろしく")))
+        response = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH, ShiftChange("11:00", "15:00", "よろしく")))
         assert response.status_code == 201
         body = response.json()
         assert body["slot_key"] == OPEN_LUNCH
@@ -46,26 +46,26 @@ class TestCreateShift:
     def test_not_logged_in_is_401(self, client):
         """未ログインは401。"""
 
-        assert client.post("/shifts", json=shift_body(OPEN_LUNCH)).status_code == 401
+        assert client.post("/shifts", json=build_shift_body(OPEN_LUNCH)).status_code == 401
 
     def test_confirmed_shift_appears_in_my_list(self, worker):
         """確定すると、自分のシフト一覧に出る。"""
 
-        worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         mine = worker.get("/shifts/me").json()
         assert [shift["slot_key"] for shift in mine] == [OPEN_LUNCH]
 
     def test_others_shifts_not_in_my_list(self, worker, other_worker):
         """他人のシフトは自分の一覧に出ない。"""
 
-        other_worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        other_worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         assert worker.get("/shifts/me").json() == []
 
     def test_duplicate_submit_is_409(self, worker):
         """同じ枠への二重提出は409。"""
 
-        worker.post("/shifts", json=shift_body(OPEN_LUNCH))
-        response = worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
+        response = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         assert response.status_code == 409
         assert response.json()["code"] == "already_submitted"
 
@@ -76,7 +76,7 @@ class TestCreateShift:
     def test_end_not_after_start_is_422(self, worker, start, end):
         """終了が開始以前なら422。"""
 
-        response = worker.post("/shifts", json=shift_body(OPEN_LUNCH, ShiftChange(start, end, "")))
+        response = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH, ShiftChange(start, end, "")))
         assert response.status_code == 422
         assert response.json()["code"] == "invalid_time"
 
@@ -84,7 +84,7 @@ class TestCreateShift:
     def test_invalid_time_format_is_422(self, worker, bad_time):
         """時刻の形式が正しくなければ422。"""
 
-        response = worker.post("/shifts", json=shift_body(OPEN_LUNCH, ShiftChange(bad_time, "15:00", "")))
+        response = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH, ShiftChange(bad_time, "15:00", "")))
         assert response.status_code == 422
         assert response.json()["code"] == "invalid_request"
 
@@ -92,12 +92,12 @@ class TestCreateShift:
     def test_invalid_slot_key_is_422(self, worker, bad_key):
         """枠のキーの形式が正しくなければ422。"""
 
-        assert worker.post("/shifts", json=shift_body(bad_key)).status_code == 422
+        assert worker.post("/shifts", json=build_shift_body(bad_key)).status_code == 422
 
     def test_blocked_on_sunday(self, worker):
         """日曜は押せない。"""
 
-        response = worker.post("/shifts", json=shift_body("2026-11-29-lunch"))
+        response = worker.post("/shifts", json=build_shift_body("2026-11-29-lunch"))
         assert response.status_code == 409
         assert response.json() == {"code": "slot_blocked", "message": "日曜は休みです", "reason": "sunday"}
 
@@ -105,14 +105,14 @@ class TestCreateShift:
         """営業しない日は押せない。"""
 
         manager.post("/admin/closed-days", json={"date": "2026-11-25", "reason": "臨時休業"})
-        response = worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        response = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         assert response.status_code == 409
         assert response.json()["reason"] == "closed_day"
 
     def test_blocked_before_opening(self, worker):
         """受付開始前は押せない。"""
 
-        response = worker.post("/shifts", json=shift_body("2026-12-02-lunch"))
+        response = worker.post("/shifts", json=build_shift_body("2026-12-02-lunch"))
         assert response.status_code == 409
         assert response.json()["reason"] == "before_open"
 
@@ -120,7 +120,7 @@ class TestCreateShift:
         """提出期限後は押せない。"""
 
         # 今日(11-24)のランチの期限は当日0時で、すでに過ぎている
-        response = worker.post("/shifts", json=shift_body("2026-11-24-lunch"))
+        response = worker.post("/shifts", json=build_shift_body("2026-11-24-lunch"))
         assert response.status_code == 409
         assert response.json()["reason"] == "after_deadline"
 
@@ -129,7 +129,9 @@ class TestCreateShift:
 
         clock.now = datetime(2026, 11, 24, 14, 59, 59, tzinfo=JST)
         assert (
-            worker.post("/shifts", json=shift_body("2026-11-24-dinner", ShiftChange("17:00", "22:00", ""))).status_code
+            worker.post(
+                "/shifts", json=build_shift_body("2026-11-24-dinner", ShiftChange("17:00", "22:00", ""))
+            ).status_code
             == 201
         )
 
@@ -137,7 +139,7 @@ class TestCreateShift:
         """ディナーは15時ちょうどで締め切る。"""
 
         clock.now = datetime(2026, 11, 24, 15, 0, 0, tzinfo=JST)
-        response = worker.post("/shifts", json=shift_body("2026-11-24-dinner", ShiftChange("17:00", "22:00", "")))
+        response = worker.post("/shifts", json=build_shift_body("2026-11-24-dinner", ShiftChange("17:00", "22:00", "")))
         assert response.status_code == 409
         assert response.json()["reason"] == "after_deadline"
 
@@ -148,7 +150,7 @@ class TestFullSlot:
 
         fill_slot(app, OPEN_LUNCH, [OTHER_WORKER, *FULL_SLOT_WORKERS[:2]])
 
-        response = worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        response = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
 
         assert response.status_code == 409
         body = response.json()
@@ -162,7 +164,7 @@ class TestFullSlot:
         """満員で落ちた人のシフトは作られない。"""
 
         fill_slot(app, OPEN_LUNCH, [OTHER_WORKER, *FULL_SLOT_WORKERS[:2]])
-        worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         assert worker.get("/shifts/me").json() == []
 
     def test_can_submit_after_raising_capacity(self, app, worker, manager):
@@ -170,7 +172,7 @@ class TestFullSlot:
 
         fill_slot(app, OPEN_LUNCH, [OTHER_WORKER, *FULL_SLOT_WORKERS[:2]])
         manager.patch(f"/admin/slots/{OPEN_LUNCH}", json={"capacity": 4})
-        assert worker.post("/shifts", json=shift_body(OPEN_LUNCH)).status_code == 201
+        assert worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).status_code == 201
 
     def test_can_submit_after_cancellation_frees_slot(self, app, worker):
         """キャンセルされて空くと、提出できる。"""
@@ -179,14 +181,14 @@ class TestFullSlot:
         with login_client(app, OTHER_WORKER) as other:
             shift_id = other.get("/shifts/me").json()[0]["id"]
             assert other.delete(f"/shifts/{shift_id}").status_code == 204
-        assert worker.post("/shifts", json=shift_body(OPEN_LUNCH)).status_code == 201
+        assert worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).status_code == 201
 
 
 class TestConcurrency:
     def test_concurrent_submits_do_not_exceed_capacity(self, app):
         """同時に押されても、上限人数を超えて確定しない。"""
 
-        # 6人が同時に、上限3人の枠へ提出する。ちょうど3人だけ確定し、残り3人は slot_full になる
+        # ブロック: 6人が同時に、上限3人の枠へ提出する準備をする
         emails = [OTHER_WORKER, WORKER, *FULL_SLOT_WORKERS, MANAGER]
         clients = [login_client(app, email) for email in emails]
         barrier = threading.Barrier(len(clients))
@@ -194,11 +196,14 @@ class TestConcurrency:
         lock = threading.Lock()
 
         def submit(client: TestClient) -> None:
+            """全員がそろってから提出し、応答のステータスを記録する。"""
+
             barrier.wait()
-            response = client.post("/shifts", json=shift_body(OPEN_LUNCH))
+            response = client.post("/shifts", json=build_shift_body(OPEN_LUNCH))
             with lock:
                 status_codes.append(response.status_code)
 
+        # ブロック: 同時に提出させ、全員の終了を待つ
         threads = [threading.Thread(target=submit, args=(client,)) for client in clients]
         for thread in threads:
             thread.start()
@@ -207,6 +212,7 @@ class TestConcurrency:
         for client in clients:
             client.close()
 
+        # ブロック: ちょうど3人だけ確定し、残り3人は slot_full になる
         assert sorted(status_codes) == [201, 201, 201, 409, 409, 409]
         with login_client(app, MANAGER) as manager:
             slots = manager.get("/slots", params={"month": "2026-11"}).json()
@@ -218,7 +224,7 @@ class TestUpdateAndCancel:
     def test_can_update_time_and_note_before_deadline(self, worker):
         """期限前なら時間と備考を変更できる。"""
 
-        shift_id = worker.post("/shifts", json=shift_body(OPEN_LUNCH)).json()["id"]
+        shift_id = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).json()["id"]
         response = worker.patch(
             f"/shifts/{shift_id}", json={"start_time": "12:00", "end_time": "14:00", "note": "変更"}
         )
@@ -232,14 +238,14 @@ class TestUpdateAndCancel:
     def test_update_end_not_after_start_is_422(self, worker):
         """変更の終了が開始以前なら422。"""
 
-        shift_id = worker.post("/shifts", json=shift_body(OPEN_LUNCH)).json()["id"]
+        shift_id = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).json()["id"]
         response = worker.patch(f"/shifts/{shift_id}", json={"start_time": "14:00", "end_time": "12:00"})
         assert response.status_code == 422
 
     def test_update_and_cancel_after_deadline_are_409(self, worker, clock):
         """期限を過ぎると変更もキャンセルも409。"""
 
-        shift_id = worker.post("/shifts", json=shift_body(OPEN_LUNCH)).json()["id"]
+        shift_id = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).json()["id"]
         # ランチの期限は 11-25 0:00。その1秒後
         clock.now = datetime(2026, 11, 25, 0, 0, 1, tzinfo=JST)
 
@@ -253,21 +259,21 @@ class TestUpdateAndCancel:
     def test_can_update_just_before_deadline(self, worker, clock):
         """期限ちょうどの直前なら変更できる。"""
 
-        shift_id = worker.post("/shifts", json=shift_body(OPEN_LUNCH)).json()["id"]
+        shift_id = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).json()["id"]
         clock.now = datetime(2026, 11, 25, 0, 0, 0, tzinfo=JST) - timedelta(microseconds=1)
         assert worker.patch(f"/shifts/{shift_id}", json={"start_time": "12:00", "end_time": "14:00"}).status_code == 200
 
     def test_cancel_removes_shift(self, worker):
         """キャンセルするとシフトが消える。"""
 
-        shift_id = worker.post("/shifts", json=shift_body(OPEN_LUNCH)).json()["id"]
+        shift_id = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).json()["id"]
         assert worker.delete(f"/shifts/{shift_id}").status_code == 204
         assert worker.get("/shifts/me").json() == []
 
     def test_others_shift_update_and_cancel_are_404(self, worker, other_worker):
         """他人のシフトは変更もキャンセルもできず、存在しない扱いの404。"""
 
-        shift_id = other_worker.post("/shifts", json=shift_body(OPEN_LUNCH)).json()["id"]
+        shift_id = other_worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).json()["id"]
 
         patch = worker.patch(f"/shifts/{shift_id}", json={"start_time": "12:00", "end_time": "14:00"})
         delete = worker.delete(f"/shifts/{shift_id}")
@@ -344,7 +350,7 @@ class TestSchedule:
         """月曜から土曜の6日分を、枠ごとの名簿つきで返す。"""
 
         fill_slot(app, OPEN_LUNCH, [OTHER_WORKER])
-        worker.post("/shifts", json=shift_body(OPEN_DINNER, ShiftChange("17:00", "22:00", "")))
+        worker.post("/shifts", json=build_shift_body(OPEN_DINNER, ShiftChange("17:00", "22:00", "")))
 
         days = worker.get("/schedule", params={"week": "2026-11-26"}).json()
 
@@ -385,8 +391,8 @@ class TestIncome:
     def test_returns_count_and_total_hours(self, worker):
         """確定シフトの件数と合計時間を返す。"""
 
-        worker.post("/shifts", json=shift_body(OPEN_LUNCH))
-        worker.post("/shifts", json=shift_body(OPEN_DINNER, ShiftChange("17:00", "21:30", "")))
+        worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
+        worker.post("/shifts", json=build_shift_body(OPEN_DINNER, ShiftChange("17:00", "21:30", "")))
         assert worker.get("/income").json() == {"shift_count": 2, "total_hours": 8.5}
 
     def test_zero_without_shifts(self, worker):
@@ -397,5 +403,5 @@ class TestIncome:
     def test_excludes_others_shifts(self, worker, other_worker):
         """他人のシフトは含まない。"""
 
-        other_worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        other_worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         assert worker.get("/income").json()["shift_count"] == 0

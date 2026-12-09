@@ -25,7 +25,7 @@ const SLOT_OVERRIDES: Record<string, Partial<Slot>> = {
 // 枠の一覧を返す偽のルートを作る関数。
 // overrides: 枠のキー → 上書きする状態。
 // 戻り値: Routes GET /slots の応答。
-function slotsRoute(overrides: Record<string, Partial<Slot>> = SLOT_OVERRIDES): Routes {
+function buildSlotsRoutes(overrides: Record<string, Partial<Slot>> = SLOT_OVERRIDES): Routes {
   return { "GET /slots": (request) => ok(makeMonthSlots(request.query.get("month") ?? "2026-11", overrides)) };
 }
 
@@ -52,7 +52,7 @@ function getOutsideCell(day: number): HTMLElement {
 // routes: Routes 追加・上書きする偽のルート。
 // 戻り値: renderLoggedIn の結果。
 async function renderSubmitPage(routes: Routes = {}) {
-  const rendered = await renderLoggedIn(<SubmitPage />, { routes: { ...slotsRoute(), ...routes } });
+  const rendered = await renderLoggedIn(<SubmitPage />, { routes: { ...buildSlotsRoutes(), ...routes } });
   await waitFor(() => expect(getCalendarCell(25).textContent).toContain("昼 1/3"));
   return rendered;
 }
@@ -81,6 +81,7 @@ describe("枠の一覧の表示", () => {
   });
 
   it("取得するまでは「読み込み中」を出す", async () => {
+    // 止めておいた応答・操作を終わらせる関数。中身は後で入れる。
     let release: () => void = () => undefined;
     const pending = new Promise<void>((resolve) => {
       release = resolve;
@@ -133,6 +134,7 @@ describe("枠の一覧の表示", () => {
   });
 
   it("月を素早く切り替えても、古い月の応答で表示を上書きしない", async () => {
+    // 止めておいた応答・操作を終わらせる関数。中身は後で入れる。
     let releaseNovember: () => void = () => undefined;
     let novemberRequests = 0;
     let decemberRequests = 0;
@@ -253,6 +255,7 @@ describe("提出", () => {
   });
 
   it("提出している間は、ボタンが「提出中…」で押せない（二重送信を防ぐ）", async () => {
+    // 止めておいた応答・操作を終わらせる関数。中身は後で入れる。
     let release: () => void = () => undefined;
     await renderSubmitPage({
       "POST /shifts": () =>

@@ -9,7 +9,7 @@ from app.config import Settings
 from app.domain.rules import JST
 from app.infrastructure.database import connect
 from app.main import create_app
-from tests.conftest import MANAGER, OTHER_WORKER, WORKER, shift_body
+from tests.conftest import MANAGER, OTHER_WORKER, WORKER, build_shift_body
 
 OPEN_LUNCH = "2026-11-25-lunch"
 FULL_SLOT_WORKERS = ["suzuki.misaki@gmail.com", "takahashi.ken@gmail.com", "ito.sakura@gmail.com"]
@@ -26,8 +26,8 @@ class TestSlotCapacity:
     def test_cannot_set_below_confirmed(self, manager, worker, other_worker):
         """確定済み人数未満にはできない。"""
 
-        worker.post("/shifts", json=shift_body(OPEN_LUNCH))
-        other_worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
+        other_worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
 
         response = manager.patch(f"/admin/slots/{OPEN_LUNCH}", json={"capacity": 1})
 
@@ -38,15 +38,15 @@ class TestSlotCapacity:
     def test_can_lower_to_exactly_confirmed(self, manager, worker, other_worker):
         """確定済み人数ちょうどまでは下げられる。"""
 
-        worker.post("/shifts", json=shift_body(OPEN_LUNCH))
-        other_worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
+        other_worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         assert manager.patch(f"/admin/slots/{OPEN_LUNCH}", json={"capacity": 2}).status_code == 200
 
     def test_can_set_zero_to_stop_accepting(self, manager, worker):
         """0にできる、受付を止める使い方。"""
 
         manager.patch(f"/admin/slots/{OPEN_LUNCH}", json={"capacity": 0})
-        response = worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        response = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         assert response.json()["code"] == "slot_full"
 
     @pytest.mark.parametrize("bad_capacity", [-1, 2.5, "abc", None])
@@ -67,22 +67,22 @@ class TestAdminShifts:
     def test_can_list_all_shifts(self, manager, worker, other_worker):
         """全員のシフトを一覧できる。"""
 
-        worker.post("/shifts", json=shift_body(OPEN_LUNCH))
-        other_worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
+        other_worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         emails = {shift["user_email"] for shift in manager.get("/admin/shifts").json()}
         assert emails == {WORKER, OTHER_WORKER}
 
     def test_cancel_removes_shift(self, manager, worker):
         """取り消すと消える。"""
 
-        shift_id = worker.post("/shifts", json=shift_body(OPEN_LUNCH)).json()["id"]
+        shift_id = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).json()["id"]
         assert manager.delete(f"/admin/shifts/{shift_id}").status_code == 204
         assert worker.get("/shifts/me").json() == []
 
     def test_can_cancel_after_deadline(self, manager, worker, clock):
         """提出期限後でも取り消せる。"""
 
-        shift_id = worker.post("/shifts", json=shift_body(OPEN_LUNCH)).json()["id"]
+        shift_id = worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).json()["id"]
         clock.now = datetime(2026, 11, 25, 9, 0, tzinfo=JST)
         assert manager.delete(f"/admin/shifts/{shift_id}").status_code == 204
 
@@ -94,7 +94,7 @@ class TestAdminShifts:
     def test_can_add_manually(self, manager, worker):
         """手動追加できる。"""
 
-        response = manager.post("/admin/shifts", json={**shift_body(OPEN_LUNCH), "user_email": WORKER})
+        response = manager.post("/admin/shifts", json={**build_shift_body(OPEN_LUNCH), "user_email": WORKER})
         assert response.status_code == 201
         assert response.json()["user_email"] == WORKER
         assert len(worker.get("/shifts/me").json()) == 1
@@ -102,13 +102,15 @@ class TestAdminShifts:
     def test_email_is_case_insensitive(self, manager):
         """メールは大文字小文字を区別しない。"""
 
-        response = manager.post("/admin/shifts", json={**shift_body(OPEN_LUNCH), "user_email": "TANAKA.taro@Gmail.com"})
+        response = manager.post(
+            "/admin/shifts", json={**build_shift_body(OPEN_LUNCH), "user_email": "TANAKA.taro@Gmail.com"}
+        )
         assert response.status_code == 201
 
     def test_can_add_after_deadline(self, manager):
         """提出期限後の枠にも手動追加できる。"""
 
-        response = manager.post("/admin/shifts", json={**shift_body("2026-11-24-lunch"), "user_email": WORKER})
+        response = manager.post("/admin/shifts", json={**build_shift_body("2026-11-24-lunch"), "user_email": WORKER})
         assert response.status_code == 201
 
     def test_cannot_add_to_full_slot(self, app, manager):
@@ -116,30 +118,35 @@ class TestAdminShifts:
 
         for email in [OTHER_WORKER, *FULL_SLOT_WORKERS[:2]]:
             assert (
-                manager.post("/admin/shifts", json={**shift_body(OPEN_LUNCH), "user_email": email}).status_code == 201
+                manager.post("/admin/shifts", json={**build_shift_body(OPEN_LUNCH), "user_email": email}).status_code
+                == 201
             )
-        response = manager.post("/admin/shifts", json={**shift_body(OPEN_LUNCH), "user_email": WORKER})
+        response = manager.post("/admin/shifts", json={**build_shift_body(OPEN_LUNCH), "user_email": WORKER})
         assert response.status_code == 409
         assert response.json()["code"] == "slot_full"
 
     def test_cannot_add_on_sunday_or_closed_day(self, manager):
         """日曜と営業しない日には手動追加できない。"""
 
-        sunday_response = manager.post("/admin/shifts", json={**shift_body("2026-11-29-lunch"), "user_email": WORKER})
+        sunday_response = manager.post(
+            "/admin/shifts", json={**build_shift_body("2026-11-29-lunch"), "user_email": WORKER}
+        )
         assert sunday_response.status_code == 409
         assert sunday_response.json()["reason"] == "sunday"
 
     def test_duplicate_add_is_409(self, manager):
         """二重の手動追加は409。"""
 
-        body = {**shift_body(OPEN_LUNCH), "user_email": WORKER}
+        body = {**build_shift_body(OPEN_LUNCH), "user_email": WORKER}
         manager.post("/admin/shifts", json=body)
         assert manager.post("/admin/shifts", json=body).status_code == 409
 
     def test_unlisted_user_is_404(self, manager):
         """許可リストにいない人は404。"""
 
-        response = manager.post("/admin/shifts", json={**shift_body(OPEN_LUNCH), "user_email": "stranger@gmail.com"})
+        response = manager.post(
+            "/admin/shifts", json={**build_shift_body(OPEN_LUNCH), "user_email": "stranger@gmail.com"}
+        )
         assert response.status_code == 404
         assert response.json()["code"] == "user_not_found"
 
@@ -184,7 +191,7 @@ class TestAdminUsers:
     def test_delete_user_removes_their_shifts(self, manager, worker, other_worker):
         """削除すると、その人のシフトも消える。"""
 
-        worker.post("/shifts", json=shift_body(OPEN_LUNCH))
+        worker.post("/shifts", json=build_shift_body(OPEN_LUNCH))
         assert manager.delete(f"/admin/users/{WORKER}").status_code == 204
         emails = [shift["user_email"] for shift in manager.get("/admin/shifts").json()]
         assert WORKER not in emails
@@ -259,10 +266,10 @@ class TestClosedDays:
         """追加すると、その日は提出できなくなり、削除すると戻る。"""
 
         manager.post("/admin/closed-days", json={"date": "2026-11-25", "reason": "臨時休業"})
-        assert worker.post("/shifts", json=shift_body(OPEN_LUNCH)).status_code == 409
+        assert worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).status_code == 409
 
         manager.delete("/admin/closed-days/2026-11-25")
-        assert worker.post("/shifts", json=shift_body(OPEN_LUNCH)).status_code == 201
+        assert worker.post("/shifts", json=build_shift_body(OPEN_LUNCH)).status_code == 201
 
 
 class TestStartupSeed:

@@ -31,6 +31,8 @@ class Clock:
     """テスト中に動かせる時計。"""
 
     def __init__(self) -> None:
+        """時計を作る関数。最初は FIXED_NOW を指す。"""
+
         self.now = FIXED_NOW
 
 
@@ -52,16 +54,22 @@ def make_settings(tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def clock() -> Clock:
+    """テスト中に動かせる時計を返す。"""
+
     return Clock()
 
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
+    """テスト用の設定を返す。"""
+
     return make_settings(tmp_path)
 
 
 @pytest.fixture
 def app(settings: Settings, clock: Clock):
+    """現在時刻を時計に差し替えた、テスト用のアプリを返す。"""
+
     application = create_app(settings, google_verifier=lambda token, client_id: {})
     application.dependency_overrides[get_now] = lambda: clock.now
     return application
@@ -69,6 +77,8 @@ def app(settings: Settings, clock: Clock):
 
 @pytest.fixture
 def client(app) -> Iterator[TestClient]:
+    """未ログインのクライアントを返す。"""
+
     with TestClient(app) as test_client:
         yield test_client
 
@@ -88,23 +98,29 @@ def login_client(app, email: str) -> TestClient:
 
 @pytest.fixture
 def worker(app) -> Iterator[TestClient]:
+    """バイトとしてログインしたクライアントを返す。"""
+
     with login_client(app, WORKER) as test_client:
         yield test_client
 
 
 @pytest.fixture
 def other_worker(app) -> Iterator[TestClient]:
+    """別のバイトとしてログインしたクライアントを返す。"""
+
     with login_client(app, OTHER_WORKER) as test_client:
         yield test_client
 
 
 @pytest.fixture
 def manager(app) -> Iterator[TestClient]:
+    """店長・管理人としてログインしたクライアントを返す。"""
+
     with login_client(app, MANAGER) as test_client:
         yield test_client
 
 
-def shift_body(slot_key: str, times: ShiftChange = LUNCH_TIMES) -> dict:
+def build_shift_body(slot_key: str, times: ShiftChange = LUNCH_TIMES) -> dict:
     """提出の入力を作る関数。
     slot_key: str 枠のキー。
     times: ShiftChange 開始・終了・備考。省略するとランチの標準的な時間（LUNCH_TIMES）。

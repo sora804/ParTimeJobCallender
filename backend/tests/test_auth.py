@@ -16,7 +16,7 @@ from tests.conftest import MANAGER, WORKER, login_client
 DENIED_BODY = {"code": "login_denied", "message": "利用できません"}
 
 
-def google_client(settings: Settings, claims: dict[str, Any] | Exception) -> TestClient:
+def create_google_login_client(settings: Settings, claims: dict[str, Any] | Exception) -> TestClient:
     """Googleログインを試すために、検証結果(claims)を返す偽の検証関数つきでアプリを作る関数。
     settings: Settings 設定。
     claims: dict | Exception 検証関数が返す中身、または投げる例外。
@@ -24,6 +24,8 @@ def google_client(settings: Settings, claims: dict[str, Any] | Exception) -> Tes
     """
 
     def verifier(_token: str, _client_id: str) -> dict[str, Any]:
+        """偽の検証関数。指定の中身を返すか、指定の例外を投げる。"""
+
         if isinstance(claims, Exception):
             raise claims
         return claims
@@ -31,7 +33,7 @@ def google_client(settings: Settings, claims: dict[str, Any] | Exception) -> Tes
     return TestClient(create_app(settings, google_verifier=verifier))
 
 
-def valid_claims(**overrides: Any) -> dict[str, Any]:
+def build_valid_claims(**overrides: Any) -> dict[str, Any]:
     """正常なGoogleのclaimsを作る関数。
     overrides: 上書きする項目。
     戻り値: dict 検証を通ったIDトークンの中身。
@@ -170,7 +172,7 @@ class TestGoogleLogin:
     def test_valid_token_logs_in_and_links_sub(self, settings):
         """正しいトークンでログインでき、subが紐付く。"""
 
-        with google_client(settings, valid_claims()) as client:
+        with create_google_login_client(settings, build_valid_claims()) as client:
             response = client.post("/auth/google", json={"id_token": "dummy"})
             assert response.status_code == 200
             assert response.json()["email"] == WORKER
@@ -184,25 +186,25 @@ class TestGoogleLogin:
     def test_uppercase_email_is_normalized(self, settings):
         """メールが大文字でも小文字にそろえて照合する。"""
 
-        with google_client(settings, valid_claims(email="Tanaka.Taro@GMAIL.com")) as client:
+        with create_google_login_client(settings, build_valid_claims(email="Tanaka.Taro@GMAIL.com")) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 200
 
     @pytest.mark.parametrize(
         ("label", "claims"),
         [
-            ("gmail以外", valid_claims(email="tanaka.taro@example.com")),
-            ("許可リスト外", valid_claims(email="stranger@gmail.com")),
-            ("メール未確認", valid_claims(email_verified=False)),
-            ("メール確認の項目なし", {k: v for k, v in valid_claims().items() if k != "email_verified"}),
-            ("issが違う", valid_claims(iss="https://evil.example.com")),
-            ("subなし", valid_claims(sub="")),
-            ("emailなし", {k: v for k, v in valid_claims().items() if k != "email"}),
+            ("gmail以外", build_valid_claims(email="tanaka.taro@example.com")),
+            ("許可リスト外", build_valid_claims(email="stranger@gmail.com")),
+            ("メール未確認", build_valid_claims(email_verified=False)),
+            ("メール確認の項目なし", {k: v for k, v in build_valid_claims().items() if k != "email_verified"}),
+            ("issが違う", build_valid_claims(iss="https://evil.example.com")),
+            ("subなし", build_valid_claims(sub="")),
+            ("emailなし", {k: v for k, v in build_valid_claims().items() if k != "email"}),
         ],
     )
     def test_all_rejections_return_same_response(self, settings, label, claims):
         """拒否はすべて同じ応答で、理由を返さない。"""
 
-        with google_client(settings, claims) as client:
+        with create_google_login_client(settings, claims) as client:
             response = client.post("/auth/google", json={"id_token": "dummy"})
             assert response.status_code == 403, label
             assert response.json() == DENIED_BODY, label
@@ -211,7 +213,7 @@ class TestGoogleLogin:
     def test_verifier_exception_is_rejected(self, settings):
         """検証関数が例外を投げたら拒否する。"""
 
-        with google_client(settings, ValueError("署名が不正")) as client:
+        with create_google_login_client(settings, ValueError("署名が不正")) as client:
             response = client.post("/auth/google", json={"id_token": "dummy"})
             assert response.status_code == 403
             assert response.json() == DENIED_BODY
@@ -219,22 +221,22 @@ class TestGoogleLogin:
     def test_different_sub_is_rejected(self, settings):
         """紐付け済みのsubと違うsubは拒否する。"""
 
-        with google_client(settings, valid_claims(sub="google-sub-1")) as client:
+        with create_google_login_client(settings, build_valid_claims(sub="google-sub-1")) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 200
-        with google_client(settings, valid_claims(sub="another-sub")) as client:
+        with create_google_login_client(settings, build_valid_claims(sub="another-sub")) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 403
 
     def test_same_sub_can_log_in_repeatedly(self, settings):
         """同じsubなら何度でもログインできる。"""
 
-        with google_client(settings, valid_claims()) as client:
+        with create_google_login_client(settings, build_valid_claims()) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 200
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 200
 
     def test_inactive_user_is_rejected(self, settings):
         """無効化された利用者は拒否する。"""
 
-        with google_client(settings, valid_claims()) as client:
+        with create_google_login_client(settings, build_valid_claims()) as client:
             connection = connect(settings.db_path)
             connection.execute("UPDATE users SET active = 0 WHERE email = ?", (WORKER,))
             connection.close()
@@ -244,7 +246,7 @@ class TestGoogleLogin:
         """クライアントID未設定ならGoogleログインは使えない。"""
 
         unset = Settings(**{**settings.__dict__, "google_client_id": ""})
-        with google_client(unset, valid_claims()) as client:
+        with create_google_login_client(unset, build_valid_claims()) as client:
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 403
 
     def test_verifier_receives_client_id(self, settings):
@@ -253,8 +255,10 @@ class TestGoogleLogin:
         received: dict[str, str] = {}
 
         def verifier(token: str, client_id: str) -> dict[str, Any]:
+            """偽の検証関数。受け取った値を記録し、使える中身を返す。"""
+
             received.update(token=token, client_id=client_id)
-            return valid_claims()
+            return build_valid_claims()
 
         with TestClient(create_app(settings, google_verifier=verifier)) as client:
             client.post("/auth/google", json={"id_token": "my-token"})

@@ -38,6 +38,8 @@ UNUSED_GOOGLE_CLIENT = auth_service.GoogleClient(lambda token, client_id: {}, ""
 
 @pytest.fixture
 def connection(tmp_path: Path):
+    """利用者を登録済みの、一時DBへの接続を返す。"""
+
     db_path = str(tmp_path / "service.db")
     init_db(db_path)
     seeded_connection = connect(db_path)
@@ -487,6 +489,8 @@ class TestAuthService:
         received_args = {}
 
         def verifier(token: str, client_id: str) -> dict:
+            """偽の検証関数。受け取った値を記録し、使える中身を返す。"""
+
             received_args.update(token=token, client_id=client_id)
             return {"iss": "accounts.google.com", "email": "A@gmail.com", "email_verified": True, "sub": "s1"}
 
@@ -501,6 +505,8 @@ class TestAuthService:
         """クライアントIDが未設定なら、検証関数を呼ばずに拒否する。"""
 
         def verifier(token: str, client_id: str) -> dict:
+            """呼ばれてはいけない偽の検証関数。"""
+
             raise AssertionError("呼ばれてはいけない")
 
         with pytest.raises(DomainError) as error:
@@ -513,6 +519,8 @@ class TestAuthService:
         """検証関数が失敗したら、理由を問わず拒否する。"""
 
         def verifier(token: str, client_id: str) -> dict:
+            """必ず失敗する偽の検証関数。"""
+
             raise ValueError("署名が不正")
 
         with pytest.raises(DomainError) as error:

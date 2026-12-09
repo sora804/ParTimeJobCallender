@@ -22,7 +22,7 @@ const SLOT_OVERRIDES: Record<string, Partial<Slot>> = {
 
 // 管理画面の全タブで使う、状態を持つ偽のルートを作る関数。追加・削除が、次の取得に反映される。
 // 戻り値: { routes: Routes; store } ルートと、中身を確認・差し替えするための入れ物。
-function adminRoutes() {
+function buildAdminRoutes() {
   const store = {
     users: [WORKER_USER, MANAGER_USER, SATO] as User[],
     shifts: [makeShift({ id: 1 }), makeShift({ id: 2, user_email: SATO.email, user_name: SATO.name })] as Shift[],
@@ -45,7 +45,7 @@ async function openTab(tabName: string): Promise<void> {
 
 describe("管理画面の権限", () => {
   it("バイトには操作を見せず、権限がない旨を出し、管理用のAPIは呼ばない", async () => {
-    const { calls } = await renderLoggedIn(<AdminPage />, { role: "worker", routes: adminRoutes().routes });
+    const { calls } = await renderLoggedIn(<AdminPage />, { role: "worker", routes: buildAdminRoutes().routes });
 
     expect(screen.getByText("この画面は店長・管理人のみ利用できます。")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "許可リスト" })).toBeNull();
@@ -53,7 +53,7 @@ describe("管理画面の権限", () => {
   });
 
   it("店長・管理人には4つのタブを出す", async () => {
-    await renderLoggedIn(<AdminPage />, { role: "manager", routes: adminRoutes().routes });
+    await renderLoggedIn(<AdminPage />, { role: "manager", routes: buildAdminRoutes().routes });
     for (const tabName of ["枠の人数", "シフト", "許可リスト", "営業しない日"]) {
       expect(screen.getByRole("button", { name: tabName })).toBeTruthy();
     }
@@ -62,7 +62,7 @@ describe("管理画面の権限", () => {
 
 describe("枠の人数タブ", () => {
   it("今日から2週間分の枠を、2か月分取得して表示し、日曜と営業しない日は出さない", async () => {
-    const { calls } = await renderLoggedIn(<AdminPage />, { role: "manager", routes: adminRoutes().routes });
+    const { calls } = await renderLoggedIn(<AdminPage />, { role: "manager", routes: buildAdminRoutes().routes });
 
     expect(await screen.findByLabelText("11/25(水) ランチの上限人数")).toBeTruthy();
     expect(callsTo(calls, "GET /slots").map((call) => call.query.get("month")).sort()).toEqual(["2026-11", "2026-12"]);
@@ -73,7 +73,7 @@ describe("枠の人数タブ", () => {
   });
 
   it("確定人数と、現在の上限を表示する。変更するまで「更新」は押せない", async () => {
-    await renderLoggedIn(<AdminPage />, { role: "manager", routes: adminRoutes().routes });
+    await renderLoggedIn(<AdminPage />, { role: "manager", routes: buildAdminRoutes().routes });
     const input = (await screen.findByLabelText("11/25(水) ランチの上限人数")) as HTMLInputElement;
 
     expect(input.value).toBe("3");
@@ -82,7 +82,7 @@ describe("枠の人数タブ", () => {
   });
 
   it("入力して「更新」を押すと、その枠の上限をサーバーに送り、取得し直す", async () => {
-    const { routes } = adminRoutes();
+    const { routes } = buildAdminRoutes();
     let capacity = 3;
     const { calls } = await renderLoggedIn(<AdminPage />, {
       role: "manager",
@@ -107,7 +107,7 @@ describe("枠の人数タブ", () => {
   });
 
   it("確定済み人数未満はサーバーが拒否し、その説明を出す。入力は残る", async () => {
-    const { routes } = adminRoutes();
+    const { routes } = buildAdminRoutes();
     await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
@@ -128,7 +128,7 @@ describe("枠の人数タブ", () => {
   it("取得に失敗したら、エラーを出す", async () => {
     await renderLoggedIn(<AdminPage />, {
       role: "manager",
-      routes: { ...adminRoutes().routes, "GET /slots": () => fail(500, "unknown_error", "サーバーでエラーが起きました") },
+      routes: { ...buildAdminRoutes().routes, "GET /slots": () => fail(500, "unknown_error", "サーバーでエラーが起きました") },
     });
     expect(await screen.findByText("サーバーでエラーが起きました")).toBeTruthy();
   });
@@ -136,7 +136,7 @@ describe("枠の人数タブ", () => {
 
 describe("シフトタブ", () => {
   it("全員の確定済みシフトを、取消ボタンつきで表示する", async () => {
-    await renderLoggedIn(<AdminPage />, { role: "manager", routes: adminRoutes().routes });
+    await renderLoggedIn(<AdminPage />, { role: "manager", routes: buildAdminRoutes().routes });
     await openTab("シフト");
 
     expect(await screen.findAllByRole("button", { name: "取消" })).toHaveLength(2);
@@ -145,7 +145,7 @@ describe("シフトタブ", () => {
 
   it("確認でOKするとサーバーに取消を送り、一覧から減る", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    const { routes, store } = adminRoutes();
+    const { routes, store } = buildAdminRoutes();
     const { calls } = await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
@@ -166,7 +166,7 @@ describe("シフトタブ", () => {
 
   it("確認でやめると、送らない", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
-    const { calls } = await renderLoggedIn(<AdminPage />, { role: "manager", routes: adminRoutes().routes });
+    const { calls } = await renderLoggedIn(<AdminPage />, { role: "manager", routes: buildAdminRoutes().routes });
     await openTab("シフト");
 
     fireEvent.click((await screen.findAllByRole("button", { name: "取消" }))[0]);
@@ -175,7 +175,7 @@ describe("シフトタブ", () => {
   });
 
   it("手動追加は、選んだ利用者・日付・枠をサーバーに送り、一覧に反映する", async () => {
-    const { routes, store } = adminRoutes();
+    const { routes, store } = buildAdminRoutes();
     const { calls } = await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
@@ -207,7 +207,7 @@ describe("シフトタブ", () => {
   });
 
   it("満員の枠への手動追加は、サーバーの説明を出して、一覧は変わらない", async () => {
-    const { routes } = adminRoutes();
+    const { routes } = buildAdminRoutes();
     await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
@@ -227,7 +227,7 @@ describe("シフトタブ", () => {
 
 describe("許可リストタブ", () => {
   it("登録済みの利用者を表示する", async () => {
-    await renderLoggedIn(<AdminPage />, { role: "manager", routes: adminRoutes().routes });
+    await renderLoggedIn(<AdminPage />, { role: "manager", routes: buildAdminRoutes().routes });
     await openTab("許可リスト");
 
     expect(await screen.findByText("sato.jiro@gmail.com")).toBeTruthy();
@@ -235,7 +235,7 @@ describe("許可リストタブ", () => {
   });
 
   it("追加すると、メール・名前・ロールをサーバーに送り、入力欄を空にして一覧に反映する", async () => {
-    const { routes, store } = adminRoutes();
+    const { routes, store } = buildAdminRoutes();
     const { calls } = await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
@@ -265,7 +265,7 @@ describe("許可リストタブ", () => {
     await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
-        ...adminRoutes().routes,
+        ...buildAdminRoutes().routes,
         "POST /admin/users": () => fail(422, "invalid_email", "@gmail.com のアドレスのみ登録できます"),
       },
     });
@@ -280,7 +280,7 @@ describe("許可リストタブ", () => {
   });
 
   it("店長・管理人の削除ボタンは、自分以外の分も無効で、バイトは削除できる", async () => {
-    const { routes, store } = adminRoutes();
+    const { routes, store } = buildAdminRoutes();
     store.users = [...store.users, { email: "boss2@gmail.com", name: "副店長", role: "manager", active: true }];
     const { calls } = await renderLoggedIn(<AdminPage />, {
       role: "manager",
@@ -305,13 +305,13 @@ describe("許可リストタブ", () => {
 
 describe("営業しない日タブ", () => {
   it("設定済みの日を表示する", async () => {
-    await renderLoggedIn(<AdminPage />, { role: "manager", routes: adminRoutes().routes });
+    await renderLoggedIn(<AdminPage />, { role: "manager", routes: buildAdminRoutes().routes });
     await openTab("営業しない日");
     expect(await screen.findByText(/11\/27\(金\)\s臨時休業/)).toBeTruthy();
   });
 
   it("追加すると日付と理由をサーバーに送り、一覧に反映して、入力欄を空にする", async () => {
-    const { routes, store } = adminRoutes();
+    const { routes, store } = buildAdminRoutes();
     const { calls } = await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
@@ -339,7 +339,7 @@ describe("営業しない日タブ", () => {
     await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
-        ...adminRoutes().routes,
+        ...buildAdminRoutes().routes,
         "POST /admin/closed-days": () => fail(409, "closed_day_exists", "すでに設定されています"),
       },
     });
@@ -353,7 +353,7 @@ describe("営業しない日タブ", () => {
   });
 
   it("削除すると、その日をサーバーに送り、一覧から消える", async () => {
-    const { routes, store } = adminRoutes();
+    const { routes, store } = buildAdminRoutes();
     const { calls } = await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
@@ -379,7 +379,7 @@ describe("タブの切り替え", () => {
     await renderLoggedIn(<AdminPage />, {
       role: "manager",
       routes: {
-        ...adminRoutes().routes,
+        ...buildAdminRoutes().routes,
         "POST /admin/closed-days": () => fail(409, "closed_day_exists", "すでに設定されています"),
       },
     });
