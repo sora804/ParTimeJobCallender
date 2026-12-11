@@ -15,13 +15,13 @@ def list_closed_days(connection: Connection) -> list[Row]:
 
 
 def insert_closed_day(connection: Connection, closed_date: str, reason: str) -> None:
-    """営業しない日を追加する関数。すでにあれば sqlite3.IntegrityError。
+    """営業しない日を追加する関数。すでにあれば psycopg.errors.UniqueViolation。
     connection: Connection DB接続。
     closed_date: str "YYYY-MM-DD"。
     reason: str 理由。
     """
 
-    connection.execute("INSERT INTO closed_days (date, reason) VALUES (?, ?)", (closed_date, reason))
+    connection.execute("INSERT INTO closed_days (date, reason) VALUES (%s, %s)", (closed_date, reason))
 
 
 def delete_closed_day(connection: Connection, closed_date: str) -> bool:
@@ -31,5 +31,5 @@ def delete_closed_day(connection: Connection, closed_date: str) -> bool:
     戻り値: bool 削除したらTrue、無ければFalse。
     """
 
-    cursor = connection.execute("DELETE FROM closed_days WHERE date = ?", (closed_date,))
+    cursor = connection.execute("DELETE FROM closed_days WHERE date = %s", (closed_date,))
     return cursor.rowcount > 0

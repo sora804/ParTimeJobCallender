@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 
-# なぜ同時実行を禁止: デプロイが重なるとSQLiteの切替や再起動が競合するため。
+# なぜ同時実行を禁止: デプロイが重なるとファイルの転送や再起動が競合するため。
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -33,7 +33,8 @@ jobs:
           ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
 
       # TODO: 配置先パスとサービス名はホスティング決定後に確定する。
-      # SQLiteファイル(DB)とバックアップは上書きしないよう、除外する。
+      # DB(PostgreSQL)は配置先のサーバーで別に用意し、接続先は配置先の .env に書く(転送で上書きしないよう除外)。
+      # *.db の除外は、以前のSQLiteのファイルが残っていても転送・削除しないため。
       - name: ソースを転送
         run: |
           rsync -az --delete \

@@ -28,7 +28,9 @@ npm install
 
 - 理由: `package.json` に書かれた依存パッケージ（アプリが使う外部の部品）が無いと起動できないため。
 - バックエンドは不要。`uv run`（`uv` はPythonの部品と実行環境を管理するツール）が、必要な部品を自動でそろえるため。
-- `backend/.env`（環境変数を書くファイル）が無ければ、`backend/.env.example` をコピーして作り、下の「環境変数」の3行の先頭の `#` を外す。理由: `.env` はGitに入れないので、取得した直後は存在しないため。
+- `backend/.env`（環境変数を書くファイル）が無ければ、`backend/.env.example` をコピーして作り、下の「環境変数」の4行の先頭の `#` を外す。理由: `.env` はGitに入れないので、取得した直後は存在しないため。
+
+- PostgreSQLが起動していて、データベース `shift` があること。無ければ `createdb -h localhost -U postgres shift` で作る。理由: アプリはテーブルは作るが、データベースは作らないため。
 
 ### 1. ターミナル①: バックエンド（ポート8000）
 
@@ -39,7 +41,7 @@ uv run uvicorn app.main:app --reload --env-file .env
 
 | 部分 | 意味と理由 |
 | --- | --- |
-| `cd ...\backend` | DBの保存先の既定値 `data/shift.db` は相対パス（今いるフォルダが基準の場所指定）なので、必ず `backend` で起動する |
+| `cd ...\backend` | `app` と `.env` は `backend` にあるので、必ず `backend` で起動する |
 | `uv run` | このプロジェクト用のPython環境で実行する |
 | `uvicorn` | FastAPIを動かすWebサーバー |
 | `app.main:app` | `app/main.py` の `app` を起動する指定 |
@@ -70,11 +72,12 @@ http://localhost:3000 を開き、「バイトとしてログイン」か「店�
 
 | 変数 | 設定する理由 |
 | --- | --- |
+| `SHIFT_DATABASE_URL=postgresql://postgres:<パスワード>@localhost:5432/shift` | PostgreSQLの接続先を指定するため。パスワードは人によって違い、秘密情報なので `.env` にだけ書く |
 | `SHIFT_DEV_LOGIN=1` | Googleの設定なしで、メールアドレスだけでログインできるようにするため |
 | `SHIFT_SEED_DEV_DATA=1` | 開発用の利用者（`backend/app/main.py` の `DEV_SEED_USERS`）を登録するため。未登録の人はログインできない |
 | `SHIFT_COOKIE_SECURE=0` | Cookie（ログイン状態を覚える小さなデータ）の「HTTPS専用」指定を外すため。ローカル環境は暗号化なしの `http` を使う |
 
-- **この3つはローカル開発専用。本番では設定しない。** `SHIFT_DEV_LOGIN=1` のままだと、登録済みのメールアドレスを知っている人なら誰でもログインできるため。
+- **下の3つ（`SHIFT_DATABASE_URL` 以外）はローカル開発専用。本番では設定しない。** `SHIFT_DEV_LOGIN=1` のままだと、登録済みのメールアドレスを知っている人なら誰でもログインできるため。
 - `.env` を書き換えたら、バックエンドを止めて起動し直す。理由: `.env` は起動時に読み込むため。
 - 同じ名前の `$env:` がターミナルに残っていると、`.env` よりそちらが優先される。
 - フロントの開発用ログインボタンは、`frontend/.env.development` の `NEXT_PUBLIC_DEV_LOGIN=1` で表示される。`npm run dev` が自動で読み込むので、設定は不要。
@@ -90,5 +93,6 @@ http://localhost:3000 を開き、「バイトとしてログイン」か「店�
 | 症状 | 対処 |
 | --- | --- |
 | 画面で通信エラーが出る | バックエンドが動いているか確認する。http://localhost:8000/docs でAPIの一覧が開けば起動している |
-| ログインできない | `backend/.env` の3つの値を確認し、`--env-file .env` を付けて起動し直す |
+| ログインできない | `backend/.env` の値を確認し、`--env-file .env` を付けて起動し直す |
+| バックエンドが `connection failed` で起動しない | PostgreSQLが起動しているか、`SHIFT_DATABASE_URL` のパスワードとデータベース名が正しいか確認する |
 | ポートが使用中と出る | 以前起動したサーバーが残っていないか確認する。Next.jsは別の番号で起動することがあるので、表示されたURLを開く |

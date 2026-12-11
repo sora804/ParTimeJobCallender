@@ -10,7 +10,7 @@ Next.jsとFastAPIのAPIの境界の検討メモ。**決定済み: 案B（透過�
 
 - 言語、定期実行、メール、DBは Python（FastAPI）側に置く。
 - 画面のルーティングと描画は Next.js が担う。
-- DBは SQLite で、Python 側のサーバーにファイルとして置く。Next.js からは直接触れない。
+- DBは PostgreSQL で、Python 側のサーバーが接続する。Next.js からは直接触れない。
 
 まだ決まっていないこと:
 
@@ -40,7 +40,7 @@ Next.jsとFastAPIのAPIの境界の検討メモ。**決定済み: 案B（透過�
 
 ```
 ブラウザ ─┬─ 画面 ───────→ Next.js
-          └─ API (/api/*) → FastAPI ── SQLite
+          └─ API (/api/*) → FastAPI ── PostgreSQL
 ```
 
 - Next.js は画面の表示だけを担当する。APIは持たない。
@@ -59,7 +59,7 @@ Next.jsとFastAPIのAPIの境界の検討メモ。**決定済み: 案B（透過�
 
 ```
 ブラウザ ── Next.js ─┬─ 画面を返す
-                     └─ /api/* をそのまま FastAPI へ転送 ── FastAPI ── SQLite
+                     └─ /api/* をそのまま FastAPI へ転送 ── FastAPI ── PostgreSQL
 ```
 
 - ブラウザは **Next.js だけ**に接続する。`next.config` の `rewrites` で、`/api/*` を FastAPI へ転送する。
@@ -78,7 +78,7 @@ Next.jsとFastAPIのAPIの境界の検討メモ。**決定済み: 案B（透過�
 ## 案C: Next.js に薄いAPI層（BFF）を置く
 
 ```
-ブラウザ ── Next.js (Route Handlers) ── FastAPI ── SQLite
+ブラウザ ── Next.js (Route Handlers) ── FastAPI ── PostgreSQL
                 │
                 └─ 画面描画
 ```
@@ -100,7 +100,7 @@ Next.jsとFastAPIのAPIの境界の検討メモ。**決定済み: 案B（透過�
 
 Next.js のAPIで提出・変更・確定を処理し、FastAPI は定期実行とメールだけにする案。
 
-- 採用しない理由: DB（SQLite）は Python 側のサーバーにあり、Next.js から直接読み書きできない。DBを Next.js 側に移すと、「DBは Python 側」という決定と矛盾する。両方から同じ SQLite を書くと、書き込みの競合制御（上限を超えて確定しない）が崩れる。
+- 採用しない理由: DB（PostgreSQL）は Python 側のサーバーが管理しており、Next.js から直接読み書きできない。DBを Next.js 側に移すと、「DBは Python 側」という決定と矛盾する。両方から同じ DB に書くと、書き込みの競合制御（上限を超えて確定しない）が崩れる。
 - 競合制御は1か所（FastAPI）で行うことが前提なので、この案は成り立たない。
 
 ## 案の比較

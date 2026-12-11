@@ -17,7 +17,7 @@ The numbers match the Japanese original ([../docs-JA/未決定.md](../docs-JA/�
 ## Features
 
 - **3. Random selection for simultaneous submissions**
-  - SQLite serializing writes is not enough to pick randomly among requests made at the same instant. The implementation is undecided.
+  - Serializing writes with a lock is not enough to pick randomly among requests made at the same instant. The implementation is undecided.
   - To be decided in the backend architecture design.
 - **4. Calendar integration method**
   - Option A: get calendar permission consent from each user and create events in their own calendars.
@@ -25,7 +25,7 @@ The numbers match the Japanese original ([../docs-JA/未決定.md](../docs-JA/�
 
 ## Operations
 
-- **5. Backup**: how to copy SQLite to a personal PC, how many generations to keep, how to restore.
+- **5. Backup**: how to copy DB backups to a personal PC, how many generations to keep, how to restore.
 - **6. Email delivery**: Gmail SMTP is the plan, not final.
 - **7. Blocking access from outside Japan**: need to check whether Cloudflare's free plan can do it.
 - **8. Weekly log review**: how to have AI review the logs every week.

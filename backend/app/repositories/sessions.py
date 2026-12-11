@@ -23,7 +23,7 @@ def insert_session(connection: Connection, session: SessionRecord) -> None:
     """
 
     connection.execute(
-        "INSERT INTO sessions (token_hash, email, expires_at) VALUES (?, ?, ?)",
+        "INSERT INTO sessions (token_hash, email, expires_at) VALUES (%s, %s, %s)",
         (session.token_hash, session.email, session.expires_at),
     )
 
@@ -39,7 +39,7 @@ def get_session_with_user(connection: Connection, token_hash: str) -> Row | None
         """
         SELECT sessions.expires_at, users.*
         FROM sessions JOIN users ON users.email = sessions.email
-        WHERE sessions.token_hash = ?
+        WHERE sessions.token_hash = %s
         """,
         (token_hash,),
     ).fetchone()
@@ -52,4 +52,4 @@ def delete_session(connection: Connection, token_hash: str) -> None:
     token_hash: str 削除するセッションのハッシュ。
     """
 
-    connection.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+    connection.execute("DELETE FROM sessions WHERE token_hash = %s", (token_hash,))

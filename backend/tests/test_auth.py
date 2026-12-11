@@ -90,7 +90,7 @@ class TestDevLogin:
         """トークンはDBにハッシュで保存し、そのまま保存しない。"""
 
         token = client.post("/auth/dev-login", json={"email": WORKER}).cookies[SESSION_COOKIE_NAME]
-        connection = connect(settings.db_path)
+        connection = connect(settings.database_url)
         stored = [row["token_hash"] for row in connection.execute("SELECT token_hash FROM sessions")]
         connection.close()
         assert hash_token(token) in stored
@@ -152,16 +152,16 @@ class TestSession:
         """ロールの変更は次のリクエストから反映される。"""
 
         assert worker.get("/admin/users").status_code == 403
-        connection = connect(settings.db_path)
-        connection.execute("UPDATE users SET role = 'manager' WHERE email = ?", (WORKER,))
+        connection = connect(settings.database_url)
+        connection.execute("UPDATE users SET role = 'manager' WHERE email = %s", (WORKER,))
         connection.close()
         assert worker.get("/admin/users").status_code == 200
 
     def test_inactive_user_is_403(self, app, worker, settings):
         """無効化された利用者は403。"""
 
-        connection = connect(settings.db_path)
-        connection.execute("UPDATE users SET active = 0 WHERE email = ?", (WORKER,))
+        connection = connect(settings.database_url)
+        connection.execute("UPDATE users SET active = 0 WHERE email = %s", (WORKER,))
         connection.close()
         response = worker.get("/auth/me")
         assert response.status_code == 403
@@ -178,8 +178,8 @@ class TestGoogleLogin:
             assert response.json()["email"] == WORKER
             assert SESSION_COOKIE_NAME in response.cookies
 
-        connection = connect(settings.db_path)
-        row = connection.execute("SELECT google_sub FROM users WHERE email = ?", (WORKER,)).fetchone()
+        connection = connect(settings.database_url)
+        row = connection.execute("SELECT google_sub FROM users WHERE email = %s", (WORKER,)).fetchone()
         connection.close()
         assert row["google_sub"] == "google-sub-1"
 
@@ -237,8 +237,8 @@ class TestGoogleLogin:
         """無効化された利用者は拒否する。"""
 
         with create_google_login_client(settings, build_valid_claims()) as client:
-            connection = connect(settings.db_path)
-            connection.execute("UPDATE users SET active = 0 WHERE email = ?", (WORKER,))
+            connection = connect(settings.database_url)
+            connection.execute("UPDATE users SET active = 0 WHERE email = %s", (WORKER,))
             connection.close()
             assert client.post("/auth/google", json={"id_token": "dummy"}).status_code == 403
 

@@ -5,7 +5,6 @@ APIのテスト（tests/test_*.py）は、HTTP→サービス→DBを通しで�
 """
 
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
 import pytest
 
@@ -37,12 +36,11 @@ UNUSED_GOOGLE_CLIENT = auth_service.GoogleClient(lambda token, client_id: {}, ""
 
 
 @pytest.fixture
-def connection(tmp_path: Path):
-    """利用者を登録済みの、一時DBへの接続を返す。"""
+def connection(database_url: str):
+    """利用者を登録済みの、テスト用DBへの接続を返す。"""
 
-    db_path = str(tmp_path / "service.db")
-    init_db(db_path)
-    seeded_connection = connect(db_path)
+    init_db(database_url)
+    seeded_connection = connect(database_url)
     user_service.seed_users(
         seeded_connection,
         [
@@ -563,7 +561,7 @@ class TestFindActiveUser:
     def test_returns_none_for_inactive_user(self, connection: Connection):
         """無効化された利用者は None。"""
 
-        connection.execute("UPDATE users SET active = 0 WHERE email = ?", ("a@gmail.com",))
+        connection.execute("UPDATE users SET active = 0 WHERE email = %s", ("a@gmail.com",))
         assert user_service.find_active_user(connection, "a@gmail.com") is None
 
 

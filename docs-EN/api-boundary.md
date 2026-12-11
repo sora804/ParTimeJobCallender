@@ -10,7 +10,7 @@ Already decided (fixed assumptions):
 
 - Language, scheduled jobs, email and DB live on the Python (FastAPI) side.
 - Next.js handles page routing and rendering.
-- The DB is SQLite, stored as a file on the Python server. Next.js cannot access it directly.
+- The DB is PostgreSQL, accessed by the Python server. Next.js cannot access it directly.
 
 Not yet decided at the time:
 
@@ -40,7 +40,7 @@ So every option keeps one rule: **business logic (submission rules, concurrency 
 
 ```
 Browser ─┬─ pages ─────────→ Next.js
-         └─ API (/api/*) → FastAPI ── SQLite
+         └─ API (/api/*) → FastAPI ── PostgreSQL
 ```
 
 - Next.js only displays pages. It has no API.
@@ -59,7 +59,7 @@ Browser ─┬─ pages ─────────→ Next.js
 
 ```
 Browser ── Next.js ─┬─ returns pages
-                    └─ forwards /api/* unchanged ── FastAPI ── SQLite
+                    └─ forwards /api/* unchanged ── FastAPI ── PostgreSQL
 ```
 
 - The browser connects to **Next.js only**. `rewrites` in `next.config` forwards `/api/*` to FastAPI.
@@ -78,7 +78,7 @@ Browser ── Next.js ─┬─ returns pages
 ## Option C: a thin API layer in Next.js (BFF)
 
 ```
-Browser ── Next.js (Route Handlers) ── FastAPI ── SQLite
+Browser ── Next.js (Route Handlers) ── FastAPI ── PostgreSQL
                 │
                 └─ page rendering
 ```
@@ -100,7 +100,7 @@ Browser ── Next.js (Route Handlers) ── FastAPI ── SQLite
 
 Next.js API handles submission, change and confirmation; FastAPI only does scheduled jobs and email.
 
-- Why rejected: the SQLite DB is on the Python server and Next.js cannot read or write it directly. Moving the DB to Next.js contradicts the "DB on the Python side" decision. Writing the same SQLite file from both sides would break write concurrency control (never exceed the limit).
+- Why rejected: the PostgreSQL DB is managed by the Python server and Next.js cannot read or write it directly. Moving the DB to Next.js contradicts the "DB on the Python side" decision. Writing to the same DB from both sides would break write concurrency control (never exceed the limit).
 - Concurrency control is assumed to be in one place (FastAPI), so this option does not work.
 
 ## Comparison

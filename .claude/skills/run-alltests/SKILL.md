@@ -10,6 +10,8 @@ disable-model-invocation: false
 
 ## 手順
 
+バックエンドのテストはPostgreSQLを使う。先に起動し、データベース `shift_test` を作り、接続先を環境変数 `SHIFT_TEST_DATABASE_URL`（例: `postgresql://postgres:<パスワード>@localhost:5432/shift_test`）に設定する。理由: 本番と同じDBで確認するため。
+
 ### 1. バックエンド（pytest）
 
 ```powershell

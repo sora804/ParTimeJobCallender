@@ -10,7 +10,7 @@
 | 予算 | 0円 |
 | 運用者 | 管理人 |
 | 制約 | 定期実行が必要なため Lambda は不可 |
-| 技術スタック | Python 3.13 + FastAPI + SQLite（[../docs-JA/backend/技術スタック.md](../docs-JA/backend/技術スタック.md)）。ホスティング先は未定 |
+| 技術スタック | Python 3.13 + FastAPI + PostgreSQL（[../docs-JA/backend/技術スタック.md](../docs-JA/backend/技術スタック.md)）。ホスティング先は未定 |
 
 ## 責務
 
@@ -240,11 +240,11 @@
 | サービス | `app/services/` | 1つの操作の手順（確認→保存→結果）。トランザクションの開始と終了。業務のエラー（`DomainError`）を投げる | HTTPを知ること（`fastapi` のimport禁止）。設定を直接読むこと（必要な値は引数で受け取る） |
 | ドメイン | `app/domain/` | 受付ルール（期限・日曜・満員の判定）、メールの正規化、業務のエラーの型。日時は引数で受け取る | DB・HTTP・設定・時計に依存すること |
 | リポジトリ | `app/repositories/` | SQLの実行だけ（保存と取得）。テーブルごとに1ファイル | 業務ルールの判定（`domain.rules` のimport禁止） |
-| インフラ | `app/infrastructure/` | SQLiteの接続・テーブル作成・トランザクション、GoogleのIDトークン検証 | 上の層に依存すること |
+| インフラ | `app/infrastructure/` | PostgreSQLの接続・テーブル作成・トランザクション、GoogleのIDトークン検証 | 上の層に依存すること |
 
 - **サービス層がトランザクションを持つ理由:** 「人数を数える→登録する」を1つの塊にするのは業務上の要件のため。リポジトリは1回のSQLだけを担当し、塊の範囲を決めるのはサービスにする。
 - **日時を引数で受け取る理由:** 現在時刻を関数の中で読むと、境界（期限ちょうど）のテストができない。`api/dependencies.py` の `get_now` だけが時計を読み、テストでは固定の時刻に差し替える。
-- **サービスが `sqlite3` を直接使わない理由:** DB接続の型は `infrastructure.database.Connection` として使う。DBを替えるとき、影響が出る場所を限るため。
+- **サービスが `psycopg` を直接使わない理由:** DB接続の型は `infrastructure.database.Connection` として使う。DBを替えるとき、影響が出る場所を限るため。
 
 ### ファイルの一覧
 
@@ -277,7 +277,7 @@ backend/app/
 │   ├── users.py  sessions.py  shifts.py  capacities.py  closed_days.py
 │   └── base.py                   行を辞書にする convert_to_dict / convert_to_dicts
 └── infrastructure/               【インフラ層】
-    ├── database.py               connect / init_db / immediate_transaction / Connection
+    ├── database.py               connect / init_db / locked_write_transaction / Connection
     └── google_id_token.py        verify_google_id_token（google-auth でGoogleのトークンを検証）
 ```
 
@@ -287,7 +287,7 @@ backend/app/
 
 ```
 ブラウザ ──JSON──▶ Next.js(rewrites) ──▶ [API層]            [サービス層]            [リポジトリ層]      [DB]
-                                         型の検証 ─────▶ 業務の判断 ─────▶ SQL ─────▶ SQLite
+                                         型の検証 ─────▶ 業務の判断 ─────▶ SQL ─────▶ PostgreSQL
                                          (schemas.py)     (DomainError)      (dictを返す)
 ブラウザ ◀──JSON── Next.js ◀── response_model で整形 ◀── dict ◀──────── dict ◀──── 行
                      エラーは DomainError ─▶ error_handlers.py ─▶ {code, message, ...追加情報}
@@ -304,7 +304,7 @@ backend/app/
   │
   ▼ api/routers/*.py の各エンドポイントが Depends(get_current_user) を持つ
 api/dependencies.py:get_current_user(request, connection, now)
-  │   ├─ get_connection(request)  →  infrastructure/database.py:connect(db_path)   … リクエストごとに接続を開き、終わりに閉じる
+  │   ├─ get_connection(request)  →  infrastructure/database.py:connect(database_url)   … リクエストごとに接続を開き、終わりに閉じる
   │   └─ get_now()                →  domain/rules.py:get_now_jst()                       … テストでは固定の時刻に差し替わる
   ▼ Cookieからトークンを取り出して渡す
 services/auth_service.py:authenticate_session(context, token)
@@ -351,7 +351,7 @@ POST /shifts  {slot_key, start_time, end_time, note}
   ▼ api/routers/shifts.py:create_shift   … ShiftCreate が形式を検証（時刻 "HH:MM"、枠のキーの日付と種類）。不正なら 422
   ▼ services/shift_service.py:submit_shift(context, request: ShiftRequest)
   │   ├─ _validate_time_order(start, end)                       … 終了が開始以前なら DomainError(422, invalid_time)
-  │   └─ with infrastructure/database.py:immediate_transaction(connection):   ← BEGIN IMMEDIATE（書き込みロックを先に取る）
+  │   └─ with infrastructure/database.py:locked_write_transaction(connection):  ← アドバイザリロック（書き込みロックを先に取る）
   │         ├─ repositories/shifts.py:has_shift(email, slot_key)               … 二重提出 → DomainError(409, already_submitted)
   │         ├─ services/shift_service.py:_raise_if_slot_blocked(context, slot_key, ignore_deadline)  … 以下の判定をまとめて行う
   │         ├─ services/slot_service.py:get_submit_condition / get_slot_occupancy … 現在時刻・営業しない日と、確定人数・上限（変更が無ければ初期値3）
@@ -365,7 +365,7 @@ POST /shifts  {slot_key, start_time, end_time, note}
   ▼ ShiftOut（201）
 ```
 
-- **「数える→登録する」が割り込まれない理由:** `BEGIN IMMEDIATE` で最初に書き込みロックを取るため、同時に来た別のリクエストは、前のトランザクションが終わるまで待つ。6人が同時に上限3人の枠へ提出するテストで、ちょうど3人だけ確定することを確認している（`tests/test_shifts.py::TestConcurrency`）。
+- **「数える→登録する」が割り込まれない理由:** トランザクションの最初にアドバイザリロック（番号を指定して取る、DB全体で共有のロック）を取るため、同時に来た別のリクエストは、前のトランザクションが終わるまで待つ。6人が同時に上限3人の枠へ提出するテストで、ちょうど3人だけ確定することを確認している（`tests/test_shifts.py::TestConcurrency`）。
 - **管理者の手動追加（`POST /admin/shifts`）:** `shift_service.add_shift_as_admin` が対象の利用者を確認したうえで、同じ `submit_shift` を `ignore_deadline=True` で呼ぶ。期限後だけ許可し、満員・日曜・営業しない日は同じく拒否する（判定を1か所に保つため、別の経路を作らない）。
 
 #### 4. 変更・キャンセル
@@ -373,7 +373,7 @@ POST /shifts  {slot_key, start_time, end_time, note}
 ```
 PATCH /shifts/{id}  /  DELETE /shifts/{id}
   ▼ api/routers/shifts.py → services/shift_service.py:update_own_shift / cancel_own_shift
-  │   with immediate_transaction:
+  │   with locked_write_transaction:
   │     _check_own_shift_editable(context, own_shift)
   │       ├─ repositories/shifts.py:get_shift         … 無い／他人のシフト → DomainError(404)（存在を教えない）
   │       └─ domain/rules.py:is_past_deadline          … 期限後 → DomainError(409, deadline_passed)
@@ -414,7 +414,7 @@ GET /slots?month=2026-11
 ```
 uvicorn app.main:app → main.py:create_app(settings, google_verifier)
   ├─ config.py:load_settings()                                 … 環境変数から設定
-  ├─ infrastructure/database.py:init_db(db_path)               … テーブルが無ければ作る
+  ├─ infrastructure/database.py:init_db(database_url)          … テーブルが無ければ作る
   ├─ main.py:seed_initial_users(settings)
   │     → services/user_service.py:seed_users(connection, ...) … 最初の管理者・開発用の利用者。いる人は上書きしない
   ├─ app.state.settings / app.state.google_verifier に保存      … 各リクエストが api/dependencies.py 経由で取り出す
@@ -427,14 +427,14 @@ uvicorn app.main:app → main.py:create_app(settings, google_verifier)
 
 | 層 | importしてはいけないもの |
 | --- | --- |
-| `domain` | `api` `services` `repositories` `infrastructure` `config` `fastapi` `sqlite3` `pydantic` |
+| `domain` | `api` `services` `repositories` `infrastructure` `config` `fastapi` `psycopg` `pydantic` |
 | `infrastructure` | `api` `services` `repositories` `fastapi` |
-| `repositories` | `api` `services` `domain.rules` `fastapi` `sqlite3` |
-| `services` | `api` `config` `fastapi` `sqlite3` `pydantic` |
-| `api` | `repositories` `sqlite3` |
+| `repositories` | `api` `services` `domain.rules` `fastapi` `psycopg` |
+| `services` | `api` `config` `fastapi` `psycopg` `pydantic` |
+| `api` | `repositories` `psycopg` |
 
 - `app/` の直下に置いてよいのは `main.py` と `config.py` だけ。新しい層やファイルを足すときは、このテストの表と、この節を更新する。
-- 実際に、リポジトリ層の `base.py` が `sqlite3` をimportしていたのを、このテストが見つけた。
+- 実際に、リポジトリ層の `base.py` がDBのライブラリ（当時は `sqlite3`）をimportしていたのを、このテストが見つけた。
 
 ### テストの置き場所
 
@@ -442,6 +442,7 @@ uvicorn app.main:app → main.py:create_app(settings, google_verifier)
 | --- | --- |
 | `tests/domain/` | 受付ルール・メールの判定（純粋な関数。境界の前後） |
 | `tests/services/` | サービスをHTTPなしで直接呼ぶ。業務の分岐、トランザクションの取り消し |
+| `tests/infrastructure/` | DBの接続・テーブル作成・ロック |
 | `tests/test_*.py` | HTTP → API → サービス → DB を通しで確認（ステータス、Cookie、エラーの形、同時実行） |
 | `tests/test_architecture.py` | 層の依存の向き |
 
@@ -453,22 +454,32 @@ uvicorn app.main:app → main.py:create_app(settings, google_verifier)
 **未実装（未決定事項が残るため）**: メール送信、定期実行（リマインド・不足通知）、カレンダー連携、バックアップ、週次のログ確認、
 同時刻の押下から「ランダムで1人」を選ぶ処理。詳しくは [../docs-JA/未決定.md](../docs-JA/未決定.md)。
 
+### DBの準備（初回だけ）
+
+PostgreSQLを起動し、アプリ用とテスト用のデータベースを作る。分ける理由: テストが開発中のデータに影響しないようにするため。テーブルは起動時に自動で作る。
+
+```
+createdb -h localhost -U postgres shift
+createdb -h localhost -U postgres shift_test
+```
+
 ### 起動
 
 ```
 cd backend
+SHIFT_DATABASE_URL=postgresql://postgres:<パスワード>@localhost:5432/shift \
 SHIFT_DEV_LOGIN=1 SHIFT_SEED_DEV_DATA=1 SHIFT_COOKIE_SECURE=0 uv run uvicorn app.main:app --reload
 ```
 
 - 仕様書: http://localhost:8000/docs
 - フロント(Next.js)から呼ぶときは、Next.jsの `rewrites` で `/api/*` をここへ転送する想定（[../docs-JA/API境界の案.md](../docs-JA/API境界の案.md) の案B）。そのため、このアプリのパスには `/api` を付けていない。外部には直接公開しない。
-- テスト: `uv run pytest`（時刻は固定して判定するので、日付に左右されない）。
+- テスト: `uv run pytest`（時刻は固定して判定するので、日付に左右されない）。接続先は環境変数 `SHIFT_TEST_DATABASE_URL`（未設定なら `postgresql://localhost:5432/shift_test`）。テストごとに専用のスキーマ（DB内の独立した区画）を作り、終わると消す。
 
 ### 環境変数
 
 | 変数 | 既定値 | 内容 |
 | --- | --- | --- |
-| `SHIFT_DB_PATH` | `data/shift.db` | SQLiteのファイル |
+| `SHIFT_DATABASE_URL` | `postgresql://localhost:5432/shift` | PostgreSQLの接続先。パスワードを含むので `.env` に書く |
 | `SHIFT_GOOGLE_CLIENT_ID` | 空 | Google Cloudのクライアント ID。空だとGoogleログインは使えない |
 | `SHIFT_INITIAL_ADMIN_EMAIL` | 空 | 最初の店長・管理人のメール。許可リストが空でも最初の1人を登録するため |
 | `SHIFT_DEV_LOGIN` | `0` | 開発用ログイン（許可リストのメールだけでログイン）。**本番では必ず `0`** |
@@ -487,8 +498,8 @@ uv run uvicorn app.main:app --reload --env-file .env
 | 判断 | 理由 |
 | --- | --- |
 | 層は `api` → `services` → `repositories` → `infrastructure`、`domain` は誰にも依存しない | 理由と決まりは「アーキテクチャ（レイヤード）」に書いた。決まりは `tests/test_architecture.py` で守る |
-| DBは標準の `sqlite3`（ORMなし） | 約20人の規模でORMは過剰。「上限を超えて確定しない」ために `BEGIN IMMEDIATE` を自分で制御したいため。SQLは `infrastructure/` と `repositories/` に閉じ込めてあり、DBを替えるときの修正箇所が限られる |
-| 競合制御は `BEGIN IMMEDIATE` の1トランザクション | 「人数を数える→登録する」の間に別のリクエストが割り込めない。6人が同時に上限3の枠へ提出するテストで、ちょうど3人だけ確定することを確認している（`BEGIN` に変えるとこのテストは落ちる） |
+| DBはPostgreSQL。`psycopg` でSQLを書く（ORMなし） | 約20人の規模でORMは過剰で、書き込みのロックを自分で制御したいため。SQLは `infrastructure/` と `repositories/` に閉じ込めてあり、DBを替えるときの修正箇所が限られる |
+| 競合制御は、アドバイザリロックを取る1トランザクション | 「人数を数える→登録する」の間に別のリクエストが割り込めない。行ロックにしないのは、まだ1件も無い枠にはロックする行が無いため。6人が同時に上限3の枠へ提出するテストで、ちょうど3人だけ確定することを確認している |
 | セッションはサーバー側（DB）に保存 | 小規模ではDBに持つのが単純で、許可リストからの削除・ロール変更を次のリクエストから確実に反映できる。トークンはハッシュだけ保存する |
 | 受付ルールの判定はサーバーで行い `/slots` で結果を返す | 判定を1か所に持ち、フロントの表示とずれないようにする。時刻は日本時間で判定する |
 | エラーはすべて `{code, message}` | 同時押下で落ちた場合（`slot_full`、別の空き枠つき）と通常の失敗を、フロントが区別して表示できるようにする |

@@ -13,15 +13,14 @@ def get_capacity_overrides(connection: Connection, slot_keys: Sequence[str]) -> 
     戻り値: dict[str, int] 枠のキー → 上限人数。
     """
 
-    # ブロック: 空ならSQLを投げずに返す（"IN ()" は構文エラーになるため）
+    # ブロック: 空ならSQLを投げずに返す（結果が必ず空になるため）
     if not slot_keys:
         return {}
 
-    # ブロック: キーの個数だけ "?" を並べて、変更がある枠だけを取得する
-    placeholders = ",".join("?" for _ in slot_keys)
+    # ブロック: 変更がある枠だけを取得する（ANY はリストを1つの引数として渡せる）
     rows = connection.execute(
-        f"SELECT slot_key, capacity FROM slot_capacities WHERE slot_key IN ({placeholders})",
-        slot_keys,
+        "SELECT slot_key, capacity FROM slot_capacities WHERE slot_key = ANY(%s)",
+        (list(slot_keys),),
     ).fetchall()
     return {row["slot_key"]: row["capacity"] for row in rows}
 
@@ -35,7 +34,7 @@ def upsert_capacity(connection: Connection, slot_key: str, capacity: int) -> Non
 
     connection.execute(
         """
-        INSERT INTO slot_capacities (slot_key, capacity) VALUES (?, ?)
+        INSERT INTO slot_capacities (slot_key, capacity) VALUES (%s, %s)
         ON CONFLICT(slot_key) DO UPDATE SET capacity = excluded.capacity
         """,
         (slot_key, capacity),

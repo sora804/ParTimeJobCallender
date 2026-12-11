@@ -2,14 +2,20 @@
 
 時刻は 2026-11-24(火) 10:00 日本時間に固定する。受付ルールが「今日」基準のため、固定しないと結果が日によって変わる。
 前提の曜日: 2026-11-22 は日曜、2026-11-29 は日曜、2026-12-01 は火曜。
+
+DBは起動中のPostgreSQLを使う。接続先は環境変数 SHIFT_TEST_DATABASE_URL で変えられる。
 """
 
+import os
 from collections.abc import Iterator
 from datetime import datetime
-from pathlib import Path
+from uuid import uuid4
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 from app.api.dependencies import get_now
 from app.config import Settings
@@ -18,6 +24,8 @@ from app.domain.shift_inputs import ShiftChange
 from app.main import create_app
 
 FIXED_NOW = datetime(2026, 11, 24, 10, 0, tzinfo=JST)
+# テスト用DBの既定の接続先。開発用のDB（shift）とは分ける。
+DEFAULT_TEST_DATABASE_URL = "postgresql://localhost:5432/shift_test"
 
 WORKER = "tanaka.taro@gmail.com"
 OTHER_WORKER = "sato.jiro@gmail.com"
@@ -36,14 +44,14 @@ class Clock:
         self.now = FIXED_NOW
 
 
-def make_settings(tmp_path: Path) -> Settings:
-    """テスト用の設定を作る関数。開発用ログインと開発用データを有効にし、DBは一時ファイルにする。
-    tmp_path: Path テストごとの一時ディレクトリ。
+def make_settings(database_url: str) -> Settings:
+    """テスト用の設定を作る関数。開発用ログインと開発用データを有効にする。
+    database_url: str テストごとのDBの接続先。
     戻り値: Settings テスト用の設定。
     """
 
     return Settings(
-        db_path=str(tmp_path / "test.db"),
+        database_url=database_url,
         # httpxのテストクライアントはhttpなので、Secureを付けるとCookieが送られない
         cookie_secure=False,
         dev_login_enabled=True,
@@ -60,10 +68,28 @@ def clock() -> Clock:
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
+def database_url() -> Iterator[str]:
+    """テストごとに空のスキーマ（DB内の独立した区画）を作り、そこを指す接続先を返す。"""
+
+    # ブロック: 他のテストとぶつからない名前でスキーマを作る
+    base_url = os.environ.get("SHIFT_TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    schema = sql.Identifier(f"test_{uuid4().hex}")
+    with psycopg.connect(base_url, autocommit=True) as connection:
+        connection.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
+
+    # ブロック: 接続すると、そのスキーマが使われる接続先を渡す
+    yield make_conninfo(base_url, options=f"-c search_path={schema.as_string()}")
+
+    # ブロック: スキーマをテーブルごと消す
+    with psycopg.connect(base_url, autocommit=True) as connection:
+        connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
+
+
+@pytest.fixture
+def settings(database_url: str) -> Settings:
     """テスト用の設定を返す。"""
 
-    return make_settings(tmp_path)
+    return make_settings(database_url)
 
 
 @pytest.fixture

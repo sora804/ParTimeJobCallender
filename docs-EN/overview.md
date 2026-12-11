@@ -116,4 +116,4 @@ See [open-questions.md](open-questions.md).
 - How to block access from outside Japan
 - Linking LINE bot users with web authentication; whether Google sign-in works in LINE's in-app browser
 
-Decided and implemented: language, framework and DB (Python / FastAPI / SQLite), the boundary between Next.js and FastAPI (option B), sessions (server-side, in the DB).
+Decided and implemented: language, framework and DB (Python / FastAPI / PostgreSQL), the boundary between Next.js and FastAPI (option B), sessions (server-side, in the DB).

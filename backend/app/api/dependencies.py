@@ -34,7 +34,7 @@ def get_connection(request: Request) -> Iterator[Connection]:
     戻り値: Iterator[Connection] 使い終わると閉じられる接続。
     """
 
-    connection = connect(request.app.state.settings.db_path)
+    connection = connect(request.app.state.settings.database_url)
     try:
         yield connection
     finally:

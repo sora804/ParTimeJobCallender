@@ -18,7 +18,7 @@ def get_shift(connection: Connection, shift_id: int) -> Row | None:
     """
 
     row = connection.execute(
-        f"SELECT {_SHIFT_WITH_USER_NAME_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email WHERE shifts.id = ?",
+        f"SELECT {_SHIFT_WITH_USER_NAME_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email WHERE shifts.id = %s",
         (shift_id,),
     ).fetchone()
     return convert_to_dict(row)
@@ -34,7 +34,7 @@ def list_shifts_by_user(connection: Connection, email: str) -> list[Row]:
     rows = connection.execute(
         f"""
         SELECT {_SHIFT_WITH_USER_NAME_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
-        WHERE shifts.user_email = ? ORDER BY shifts.slot_key
+        WHERE shifts.user_email = %s ORDER BY shifts.slot_key
         """,
         (email,),
     ).fetchall()
@@ -53,7 +53,7 @@ def list_shifts_in_range(connection: Connection, start_date: str, end_date_exclu
     rows = connection.execute(
         f"""
         SELECT {_SHIFT_WITH_USER_NAME_COLUMNS} FROM shifts JOIN users ON users.email = shifts.user_email
-        WHERE shifts.slot_key >= ? AND shifts.slot_key < ?
+        WHERE shifts.slot_key >= %s AND shifts.slot_key < %s
         ORDER BY shifts.slot_key, shifts.submitted_at_ms, shifts.id
         """,
         (start_date, end_date_exclusive),
@@ -83,7 +83,8 @@ def count_shifts_in_slot(connection: Connection, slot_key: str) -> int:
     戻り値: int 確定済み人数。
     """
 
-    row = connection.execute("SELECT COUNT(*) AS total FROM shifts WHERE slot_key = ?", (slot_key,)).fetchone()
+    row = connection.execute("SELECT COUNT(*) AS total FROM shifts WHERE slot_key = %s", (slot_key,)).fetchone()
+    assert row is not None
     return int(row["total"])
 
 
@@ -95,7 +96,9 @@ def has_shift(connection: Connection, email: str, slot_key: str) -> bool:
     戻り値: bool 提出済みならTrue。
     """
 
-    row = connection.execute("SELECT 1 FROM shifts WHERE user_email = ? AND slot_key = ?", (email, slot_key)).fetchone()
+    row = connection.execute(
+        "SELECT 1 FROM shifts WHERE user_email = %s AND slot_key = %s", (email, slot_key)
+    ).fetchone()
     return row is not None
 
 
@@ -107,10 +110,11 @@ def insert_shift(connection: Connection, request: ShiftRequest, submitted_at_ms:
     戻り値: int 追加したシフトのID。
     """
 
-    cursor = connection.execute(
+    row = connection.execute(
         """
         INSERT INTO shifts (user_email, slot_key, start_time, end_time, note, submitted_at_ms)
-        VALUES (?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        RETURNING id
         """,
         (
             request.user_email,
@@ -120,8 +124,9 @@ def insert_shift(connection: Connection, request: ShiftRequest, submitted_at_ms:
             request.times.note,
             submitted_at_ms,
         ),
-    )
-    return int(cursor.lastrowid or 0)
+    ).fetchone()
+    assert row is not None
+    return int(row["id"])
 
 
 def update_shift(connection: Connection, shift_id: int, change: ShiftChange) -> None:
@@ -132,7 +137,7 @@ def update_shift(connection: Connection, shift_id: int, change: ShiftChange) -> 
     """
 
     connection.execute(
-        "UPDATE shifts SET start_time = ?, end_time = ?, note = ? WHERE id = ?",
+        "UPDATE shifts SET start_time = %s, end_time = %s, note = %s WHERE id = %s",
         (change.start_time, change.end_time, change.note, shift_id),
     )
 
@@ -143,4 +148,4 @@ def delete_shift(connection: Connection, shift_id: int) -> None:
     shift_id: int シフトのID。
     """
 
-    connection.execute("DELETE FROM shifts WHERE id = ?", (shift_id,))
+    connection.execute("DELETE FROM shifts WHERE id = %s", (shift_id,))

@@ -273,11 +273,11 @@ class TestClosedDays:
 
 
 class TestStartupSeed:
-    def test_first_manager_is_registered_from_env(self, tmp_path):
+    def test_first_manager_is_registered_from_env(self, database_url):
         """最初の管理者を環境設定から登録できる。"""
 
         settings = Settings(
-            db_path=str(tmp_path / "seed.db"),
+            database_url=database_url,
             cookie_secure=False,
             dev_login_enabled=True,
             initial_admin_email="Owner@Gmail.com".lower(),
@@ -287,29 +287,29 @@ class TestStartupSeed:
             assert response.status_code == 200
             assert response.json()["role"] == "manager"
 
-    def test_no_users_without_dev_seed(self, tmp_path):
+    def test_no_users_without_dev_seed(self, database_url):
         """開発用データを入れなければ、利用者は空。"""
 
-        settings = Settings(db_path=str(tmp_path / "empty.db"), dev_login_enabled=True)
+        settings = Settings(database_url=database_url, dev_login_enabled=True)
         create_app(settings)
-        connection = connect(settings.db_path)
+        connection = connect(settings.database_url)
         count = connection.execute("SELECT COUNT(*) AS total FROM users").fetchone()["total"]
         connection.close()
         assert count == 0
 
-    def test_restart_does_not_overwrite_existing_users(self, tmp_path):
+    def test_restart_does_not_overwrite_existing_users(self, database_url):
         """再起動しても既存の利用者を上書きしない。"""
 
-        settings = Settings(db_path=str(tmp_path / "again.db"), seed_dev_data=True)
+        settings = Settings(database_url=database_url, seed_dev_data=True)
         create_app(settings)
-        connection = connect(settings.db_path)
-        connection.execute("UPDATE users SET role = 'manager' WHERE email = ?", (WORKER,))
+        connection = connect(settings.database_url)
+        connection.execute("UPDATE users SET role = 'manager' WHERE email = %s", (WORKER,))
         connection.close()
 
         create_app(settings)
 
-        connection = connect(settings.db_path)
-        role = connection.execute("SELECT role FROM users WHERE email = ?", (WORKER,)).fetchone()["role"]
+        connection = connect(settings.database_url)
+        role = connection.execute("SELECT role FROM users WHERE email = %s", (WORKER,)).fetchone()["role"]
         connection.close()
         assert role == "manager"
 

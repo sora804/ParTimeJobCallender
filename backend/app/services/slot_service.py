@@ -21,7 +21,7 @@ from app.domain.rules import (
     get_block_reason,
     split_slot_key,
 )
-from app.infrastructure.database import Connection, immediate_transaction
+from app.infrastructure.database import Connection, locked_write_transaction
 from app.repositories import capacities as capacity_repository
 from app.repositories import closed_days as closed_day_repository
 from app.repositories import shifts as shift_repository
@@ -203,7 +203,7 @@ def set_slot_capacity(connection: Connection, slot_key: str, capacity: int) -> i
         ) from error
 
     # ブロック: 確定済み人数を下回らないことを確認して、保存する
-    with immediate_transaction(connection):
+    with locked_write_transaction(connection):
         confirmed_count = shift_repository.count_shifts_in_slot(connection, slot_key)
         if capacity < confirmed_count:
             raise DomainError(

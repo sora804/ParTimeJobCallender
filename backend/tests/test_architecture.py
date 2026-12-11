@@ -22,7 +22,7 @@ FORBIDDEN_IMPORTS: dict[str, dict[str, str]] = {
         "app.infrastructure": "ドメインは外部に依存しない（純粋な関数だけにする）",
         "app.config": "ドメインは設定に依存しない",
         "fastapi": "ドメインはHTTPを知らない",
-        "sqlite3": "ドメインはDBを知らない",
+        "psycopg": "ドメインはDBを知らない",
         "pydantic": "ドメインはHTTPの入出力の型を知らない",
     },
     "infrastructure": {
@@ -36,18 +36,18 @@ FORBIDDEN_IMPORTS: dict[str, dict[str, str]] = {
         "app.services": "リポジトリは上の層に依存しない",
         "app.domain.rules": "リポジトリは業務ルールを判定しない（保存と取得だけ）",
         "fastapi": "リポジトリはHTTPを知らない",
-        "sqlite3": "リポジトリは sqlite3 を直接使わず、infrastructure.database.Connection を使う",
+        "psycopg": "リポジトリは psycopg を直接使わず、infrastructure.database.Connection を使う",
     },
     "services": {
         "app.api": "サービスはHTTPの層に依存しない",
         "app.config": "サービスは設定を直接読まず、必要な値を引数で受け取る",
         "fastapi": "サービスはHTTPを知らない（エラーは DomainError で表す）",
-        "sqlite3": "サービスは sqlite3 を直接使わず、infrastructure.database.Connection を使う",
+        "psycopg": "サービスは psycopg を直接使わず、infrastructure.database.Connection を使う",
         "pydantic": "サービスはHTTPの入出力の型を知らない",
     },
     "api": {
         "app.repositories": "API層はDBを直接触らず、services を呼ぶ",
-        "sqlite3": "API層はDBを知らない",
+        "psycopg": "API層はDBを知らない",
     },
 }
 
@@ -131,7 +131,7 @@ def test_checker_detects_violation(tmp_path: Path):
 
     # 検査が常に空振りしていないことの確認（違反のあるファイルで、実際に検出される）
     bad_file = tmp_path / "bad.py"
-    bad_file.write_text("from app.repositories import shifts\nimport sqlite3\n", encoding="utf-8")
+    bad_file.write_text("from app.repositories import shifts\nimport psycopg\n", encoding="utf-8")
     imported = collect_imported_modules(bad_file)
     assert any(is_forbidden_module(module, "app.repositories") for module in imported)
-    assert any(is_forbidden_module(module, "sqlite3") for module in imported)
+    assert any(is_forbidden_module(module, "psycopg") for module in imported)

@@ -16,7 +16,7 @@ Staff submit shifts from a monthly calendar; the server confirms them first-come
 
 ## Engineering points I care about
 
-- **No overbooking under concurrency.** "Count the confirmed staff, then insert" runs inside one `BEGIN IMMEDIATE` transaction. A test fires 6 simultaneous requests at a slot with capacity 3 and asserts exactly 3 are confirmed (`backend/tests/test_shifts.py`, `TestConcurrency`).
+- **No overbooking under concurrency.** "Count the confirmed staff, then insert" runs inside one transaction that first takes a PostgreSQL advisory lock. A test fires 6 simultaneous requests at a slot with capacity 3 and asserts exactly 3 are confirmed (`backend/tests/test_shifts.py`, `TestConcurrency`).
 - **Layered backend with the rules enforced by a test.** `api -> services -> repositories -> infrastructure`, with a pure `domain` layer. `backend/tests/test_architecture.py` inspects imports and fails the build if a layer breaks the rules.
 - **Business rules live in one place.** Deadlines, Sundays, closed days and capacity are decided on the server (`backend/app/domain/rules.py`). The UI only displays the result, so the two can't disagree.
 - **Safer auth.** Google ID tokens are verified server-side. Sessions are stored in the DB as hashes only, sent as `HttpOnly` cookies, and re-checked on every request, so removing a user takes effect immediately. All login failures return the same response so the allow-list can't be probed.
@@ -31,7 +31,7 @@ I wrote the requirements, the design docs, and the specification myself: the lay
 At first I gave instructions in chat. I started with naming: function and variable names must state their purpose. Later I read in a programming book that deeply nested `if` statements are a problem, so I told the AI to use early returns (see `_raise_if_slot_blocked` in `backend/app/services/shift_service.py`). The same happened with functions that took too many arguments: the limit is now 3, and related values are grouped into small types such as `RequestContext` and `ShiftRequest`. Each time I had to repeat a correction, I moved it into `CLAUDE.md` as a coding standard, so the AI follows it in every session. The file's git history shows how it grew.
 
 **Rules that can be checked by a machine are enforced by tests.**
-Argument count, ASCII-only function names, comment style, and layer dependencies are checked by `test_code_style.py`, `test_architecture.py`, and `codeStyle.test.ts`. The architecture test caught a real violation: `sqlite3` was imported in the repository layer. Naming quality and nesting depth are not machine-checked; I handle those through the rules above and my own review.
+Argument count, ASCII-only function names, comment style, and layer dependencies are checked by `test_code_style.py`, `test_architecture.py`, and `codeStyle.test.ts`. The architecture test caught a real violation: the DB driver (`sqlite3` at the time) was imported in the repository layer. Naming quality and nesting depth are not machine-checked; I handle those through the rules above and my own review.
 
 **Critical behavior is tested, not assumed.**
 The "no overbooking" rule is verified by a test that sends 6 simultaneous requests to a slot with capacity 3 and expects exactly 3 confirmations.
@@ -45,7 +45,7 @@ AI sped up writing code. The requirements, the design decisions, and the quality
 
 | Area | Choice |
 | --- | --- |
-| Backend | Python 3.13, FastAPI, SQLite (plain `sqlite3`, no ORM), `google-auth`, managed with `uv` |
+| Backend | Python 3.13, FastAPI, PostgreSQL (plain `psycopg`, no ORM), `google-auth`, managed with `uv` |
 | Frontend | Next.js, React, TypeScript |
 | Tests | pytest (backend), Vitest + Testing Library (frontend) |
 | CI | GitHub Actions: lint, tests, dependency audit; actions pinned by commit SHA |
@@ -60,11 +60,18 @@ AI sped up writing code. The requirements, the design decisions, and the quality
 
 ## Run locally
 
+You need a running PostgreSQL server. Create the two databases once (app and tests):
+
+```bash
+createdb -h localhost -U postgres shift
+createdb -h localhost -U postgres shift_test
+```
+
 Backend (http://localhost:8000/docs for the OpenAPI UI):
 
 ```bash
 cd backend
-cp .env.example .env   # then uncomment the three local-development lines at the bottom
+cp .env.example .env   # then set SHIFT_DATABASE_URL and uncomment the three local-development lines at the bottom
 uv run uvicorn app.main:app --reload --env-file .env
 ```
 
@@ -80,6 +87,7 @@ npm run dev
 Tests:
 
 ```bash
+export SHIFT_TEST_DATABASE_URL=postgresql://postgres:<password>@localhost:5432/shift_test
 cd backend && uv run pytest
 cd frontend && npm test
 ```

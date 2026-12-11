@@ -41,7 +41,7 @@ def seed_initial_users(settings: Settings) -> None:
         users_to_seed.append(SeedUser(settings.initial_admin_email, "管理人", MANAGER_ROLE))
 
     # ブロック: まだいない人だけ追加する
-    connection = connect(settings.db_path)
+    connection = connect(settings.database_url)
     try:
         user_service.seed_users(connection, users_to_seed)
     finally:
@@ -60,7 +60,7 @@ def create_app(
 
     # ブロック: 設定を決めてDBを用意する
     settings = settings or load_settings()
-    init_db(settings.db_path)
+    init_db(settings.database_url)
     seed_initial_users(settings)
 
     app = FastAPI(title="シフト管理API")
@@ -77,7 +77,7 @@ def create_app(
 
 def __getattr__(name: str) -> FastAPI:
     """uvicorn から使うアプリの実体は、最初にアクセスされたときに作る。
-    なぜ遅延: importしただけでDBファイルが作られるのを避け、テストが設定を差し替えやすくするため。
+    なぜ遅延: importしただけでDBへ接続するのを避け、テストが設定を差し替えやすくするため。
     """
 
     if name == "app":

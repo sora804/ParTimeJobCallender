@@ -7,8 +7,8 @@
 import os
 from dataclasses import dataclass
 
-# SQLiteのファイルの既定のパス。
-DEFAULT_DB_PATH = "data/shift.db"
+# 既定の接続先。ユーザー名とパスワードは秘密情報なので書かず、必要なら環境変数で指定する。
+DEFAULT_DATABASE_URL = "postgresql://localhost:5432/shift"
 # セッションの既定の有効期間（日）。LINEから開くたびの再ログインを避けるため、数日〜数週間の目安（backend/README.md）。
 DEFAULT_SESSION_TTL_DAYS = 14
 # 環境変数で「真」とみなす書き方。
@@ -32,8 +32,8 @@ def _read_bool(name: str, default: bool) -> bool:
 class Settings:
     """アプリの設定。テストでは直接作って差し替える。"""
 
-    # SQLiteのファイルのパス。リクエストごとに接続するため、メモリDBは使えない。
-    db_path: str = DEFAULT_DB_PATH
+    # PostgreSQLの接続先（パスワードを含むため、ログに出さない）。
+    database_url: str = DEFAULT_DATABASE_URL
     # セッションの有効期間（日）。
     session_ttl_days: int = DEFAULT_SESSION_TTL_DAYS
     # Cookieに Secure を付けるか。本番はHTTPSなので True。
@@ -54,7 +54,7 @@ def load_settings() -> Settings:
     """
 
     return Settings(
-        db_path=os.environ.get("SHIFT_DB_PATH", DEFAULT_DB_PATH),
+        database_url=os.environ.get("SHIFT_DATABASE_URL", DEFAULT_DATABASE_URL),
         session_ttl_days=int(os.environ.get("SHIFT_SESSION_TTL_DAYS", str(DEFAULT_SESSION_TTL_DAYS))),
         cookie_secure=_read_bool("SHIFT_COOKIE_SECURE", True),
         dev_login_enabled=_read_bool("SHIFT_DEV_LOGIN", False),

@@ -27,7 +27,7 @@ The scale is small, so keep the setup as simple as possible.
 | Language | Python 3.13 | Many job openings; no compile step; lots of information |
 | Package management | uv | Same as above |
 | Web framework | FastAPI | Fewer changes and dependencies than Django; unlike Flask, generates the specification |
-| DB | SQLite | No need for concurrent writes; no dedicated or managed server. Compared with PostgreSQL and MySQL |
+| DB | PostgreSQL | Started with SQLite, then switched. Can handle more users, stores, or servers |
 | Scheduled jobs | APScheduler (in-app) | No extra process. cron plus scripts has many parts; cloud schedulers have free-tier limits |
 | Authentication | Google OpenID Connect + `google-auth` | Effectively the only option for Google sign-in; no hand-written token verification |
 | Calendar | Google Calendar API | It is the easy way |
@@ -59,28 +59,22 @@ The scale is small, so keep the setup as simple as possible.
 - Django's admin would go largely unused, because the admin screen is built to fit these requirements.
 - Flask is weaker on the specification but otherwise sufficient at this scale. If a generated specification were not needed, Flask would also do.
 
-### DB: SQLite
+### DB: PostgreSQL
 
-**Two deciding points, after comparing with PostgreSQL and MySQL:**
+**We started with SQLite and switched to PostgreSQL.**
 
-1. **Concurrent writes are not needed.**
-2. **No dedicated DB server or managed service is required.**
+| Aspect | PostgreSQL (chosen) | SQLite (before) |
+| --- | --- | --- |
+| DB server | Required; adds startup, updates, and permissions to manage | Not needed (one file) |
+| Concurrent writes | Strong | One at a time |
+| Multiple app servers | Supported | Not suited |
+| Backup | `pg_dump` | Copy the file |
 
-| Aspect | SQLite | PostgreSQL | MySQL |
-| --- | --- | --- | --- |
-| Dedicated / managed server | Not needed (runs in the app process) | Needed (self-hosted or managed) | Needed (same) |
-| Concurrent writes | One at a time | Strong | Strong |
-| Operational effort | Almost none (one file) | Startup, updates, connections, permissions | Same |
-| Backup | Copy the file | Set up `pg_dump` etc. | Set up `mysqldump` etc. |
-
-- With about 20 users and 3 concurrent, the concurrent-write strength of PostgreSQL and MySQL brings no benefit.
-- Both need a server or managed service. With a 0-yen budget and one operator, the extra effort and failure points should be avoided. Free managed services may come with restrictive terms (to verify).
-- Backup to a personal PC is just a file copy.
-- Serialized writes make "never exceed the limit" easy to guarantee.
-- With more users or stores, or multiple servers, PostgreSQL would be better.
-- **The implementation uses the standard `sqlite3` without an ORM.** Reason: an ORM is excessive for about 20 users, and we want to control `BEGIN IMMEDIATE` ourselves. SQL is confined to `infrastructure/` and `repositories/`, so a migration would touch limited places ([../../backend/README.md](../../backend/README.md)).
-- Concurrency control is implemented as a single `BEGIN IMMEDIATE` transaction. In a test where 6 requests hit a slot with capacity 3 at once, exactly 3 are confirmed.
-- Note: picking one at random among submissions at the same millisecond needs more than serialized writes, such as waiting briefly and selecting in a batch. To be decided in architecture design. This applies to any DB.
+- Benefit: can handle more users or stores, and multiple servers.
+- Cost: needs a DB server. With a zero budget, it would run on the same VM (hosting is undecided).
+- **The implementation uses `psycopg` without an ORM.** Reason: an ORM is excessive for about 20 users, and we want to control the write lock ourselves. SQL is confined to `infrastructure/` and `repositories/` ([../../backend/README.md](../../backend/README.md)).
+- Concurrency control is a single transaction that first takes an advisory lock. In a test where 6 requests hit a slot with capacity 3 at once, exactly 3 are confirmed.
+- Note: processing writes one at a time is not enough to pick one at random among requests made in the same millisecond. That needs something like waiting briefly and choosing from the batch, to be decided in the architecture design.
 
 ### Scheduled jobs: APScheduler
 
@@ -143,7 +137,7 @@ The scale is small, so keep the setup as simple as possible.
 - Also close direct access to the VM except from Cloudflare.
 
 ### Backup
-- A job creates an SQLite backup file.
+- A job creates a backup file with `pg_dump`.
 - How to bring it to a personal PC is undecided (pulling from the PC is safer, as no extra port is opened).
 - The number of generations and the restore procedure also need deciding.
 
@@ -166,6 +160,6 @@ The scale is small, so keep the setup as simple as possible.
 - Terms and region of free VMs (Oracle Cloud etc.)
 - Blocking foreign access on Cloudflare's free plan
 - Calendar integration method (option A or B)
-- How to bring SQLite backups to a personal PC
+- How to bring DB backups to a personal PC
 - Implementation of random selection (decide in architecture design)
 - How to have AI review logs weekly

@@ -18,7 +18,7 @@ from app.domain.rules import (
     normalize_email,
 )
 from app.domain.shift_inputs import OwnedShift, ShiftChange, ShiftRequest
-from app.infrastructure.database import Connection, immediate_transaction
+from app.infrastructure.database import Connection, locked_write_transaction
 from app.repositories import shifts as shift_repository
 from app.services import slot_service, user_service
 from app.services.request_context import RequestContext
@@ -89,7 +89,7 @@ def _raise_if_slot_blocked(context: RequestContext, slot_key: str, ignore_deadli
 def submit_shift(context: RequestContext, request: ShiftRequest, ignore_deadline: bool = False) -> dict[str, Any]:
     """シフトを提出して確定する関数。上限の確認から登録までを1つのトランザクションで行う。
     なぜ1つのトランザクション: 同時に押されても、上限人数を超えて確定させないため。
-    BEGIN IMMEDIATE で書き込みロックを先に取るので、「数える→登録」の間に他のリクエストは割り込めない。
+    最初に書き込みのロックを取るので、「数える→登録」の間に他のリクエストは割り込めない。
     context: RequestContext DB接続と現在時刻（現在時刻は押下時刻として記録する）。
     request: ShiftRequest 誰の・どの枠の・どの時間のシフトか。
     ignore_deadline: bool 管理者の手動追加で、提出期限後も許可するか。
@@ -98,7 +98,7 @@ def submit_shift(context: RequestContext, request: ShiftRequest, ignore_deadline
 
     _validate_time_order(request.times.start_time, request.times.end_time)
 
-    with immediate_transaction(context.connection):
+    with locked_write_transaction(context.connection):
         # ブロック: 同じ枠への二重提出を拒否する
         if shift_repository.has_shift(context.connection, request.user_email, request.slot_key):
             raise DomainError(HTTPStatus.CONFLICT, "already_submitted", "この枠はすでに提出済みです")
@@ -176,7 +176,7 @@ def update_own_shift(context: RequestContext, own_shift: OwnedShift, change: Shi
     """
 
     _validate_time_order(change.start_time, change.end_time)
-    with immediate_transaction(context.connection):
+    with locked_write_transaction(context.connection):
         _check_own_shift_editable(context, own_shift)
         shift_repository.update_shift(context.connection, own_shift.shift_id, change)
 
@@ -190,7 +190,7 @@ def cancel_own_shift(context: RequestContext, own_shift: OwnedShift) -> None:
     戻り値: なし。
     """
 
-    with immediate_transaction(context.connection):
+    with locked_write_transaction(context.connection):
         _check_own_shift_editable(context, own_shift)
         shift_repository.delete_shift(context.connection, own_shift.shift_id)
 
@@ -202,7 +202,7 @@ def cancel_shift_as_admin(context: RequestContext, shift_id: int) -> None:
     戻り値: なし。
     """
 
-    with immediate_transaction(context.connection):
+    with locked_write_transaction(context.connection):
         _get_existing_shift(context.connection, shift_id)
         shift_repository.delete_shift(context.connection, shift_id)
 

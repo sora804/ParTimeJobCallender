@@ -12,7 +12,7 @@ def get_user(connection: Connection, email: str) -> Row | None:
     戻り値: dict | None 利用者。いなければ None。
     """
 
-    row = connection.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    row = connection.execute("SELECT * FROM users WHERE email = %s", (email,)).fetchone()
     return convert_to_dict(row)
 
 
@@ -27,13 +27,13 @@ def list_users(connection: Connection) -> list[Row]:
 
 
 def insert_user(connection: Connection, new_user: SeedUser) -> None:
-    """利用者を追加する関数。すでにあれば sqlite3.IntegrityError。
+    """利用者を追加する関数。すでにあれば psycopg.errors.UniqueViolation。
     connection: Connection DB接続。
     new_user: SeedUser 追加する利用者。メールは小文字にそろえておく。
     """
 
     connection.execute(
-        "INSERT INTO users (email, name, role, active) VALUES (?, ?, ?, 1)",
+        "INSERT INTO users (email, name, role, active) VALUES (%s, %s, %s, 1)",
         (new_user.email, new_user.name, new_user.role),
     )
 
@@ -45,7 +45,7 @@ def delete_user(connection: Connection, email: str) -> bool:
     戻り値: bool 削除したらTrue、いなければFalse。
     """
 
-    cursor = connection.execute("DELETE FROM users WHERE email = ?", (email,))
+    cursor = connection.execute("DELETE FROM users WHERE email = %s", (email,))
     return cursor.rowcount > 0
 
 
@@ -56,4 +56,4 @@ def set_user_google_sub(connection: Connection, email: str, google_sub: str) -> 
     google_sub: str Googleの不変のID。
     """
 
-    connection.execute("UPDATE users SET google_sub = ? WHERE email = ?", (google_sub, email))
+    connection.execute("UPDATE users SET google_sub = %s WHERE email = %s", (google_sub, email))
