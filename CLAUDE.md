@@ -1,51 +1,68 @@
-claude向け指示
+Instructions for Claude (12/10)
 
-## ドキュメント
-ドキュメントはできるだけ簡潔にかいて。根拠や理由を必ず書くこと
+## Language
+Reply to the user in Japanese, and write code comments in Japanese.
+Reason: the user reads and writes Japanese.
 
-## コーディングの仕方
+## Documentation
+Write documents as concisely as possible. Always state the grounds and reasons.
 
-### 名前設計
-関数名、変数名は自己文書化。その関数の目的から命名せよ。
-関数名、変数名は日本語禁止
-できる限り、関数名は動詞を用い、クラス名はその動詞の目的語になる名詞を用いる事
+## How to write code
 
-### コメントアウト
-関数を定義する際、関数名の行の上に関数の目的、引数の型と何の変数が入るか、返り値も同様に
-pythonの場合は例外的に関数内のはじめに""" """ でできるだけ簡潔にコメントせよ
-このコメントのあとには1行空行を入れる事。
+### Naming
+Function and variable names must be self-documenting. Name a function after its purpose.
+Japanese is not allowed in function or variable names.
+As far as possible, use a verb for a function name, and use the noun that is the object of that verb for a class name.
 
-### 変数や定数
-できる限りグローバル変数は極力避けて、その関数かクラス内限定にすること。
-その変数や定数の目的を名前に反映させること。
+### Comments
+Write comments in Japanese.
+When defining a function, write a comment above the function name line that describes the function's purpose, each argument's type and what it holds, and the return value in the same way. Write nothing else.
+Python is the exception: write the comment as a `""" """` docstring at the start of the function body, as concisely as possible.
+Use the following comment format.
+"""
+A short, clear description of the function's purpose
+@param
+@return
+"""
 
-数値は原則、定数に入れて
+Put one blank line after this comment.
 
-### クラスや関数の作り方
-データとロジックをカプセル化して。
-1つの関数につき1つの機能、目的まで。それ以上は禁止。
-1つのクラスにつき1つの目的まで。神クラスは禁止。
-関数の中身はブロックで分けてブロックの始まりには何の目的での処理かコメントを書くこと
-4つ以上の引数の関数は禁止。クラスとか作って対応
+### Variables and constants
+Avoid global variables as much as possible; keep them local to the function or class. This rule does not cover constants.
 
-### ロジックの書き方
-if文の入れ子は避ける事。複雑なmatch文も禁止。interfaceを使用するか、早期returnで対応。やむをえない場合はチャットで相談して
-横断的関心事は共通化せよ
+As a rule, put numbers into constants.
 
-### テスト
-コードを新しく書いたり変更したりしたらユニットテストを書くこと。変更の必要があるか所は変更すること。
-正常系、異常系両方書くこと。
+### Designing classes and functions
+Encapsulate data and logic.
+One function has only one feature or purpose. More than that is forbidden.
+One class has only one purpose. God classes are forbidden.
+Divide the body of a function into blocks, and at the start of each block write a comment explaining what that processing is for.
+Functions with 4 or more arguments are forbidden. Handle this by creating a class or similar.
 
-### 避ける事
-メタプログラミングは極力避ける事。必要があったり、使う方が良いと思ったらチャットで相談
+### Writing logic
+Avoid nested if statements. Complex match statements are also forbidden. Use an interface or early returns instead. If it is unavoidable, consult me in chat.
 
-## 解説のやり方
-何かについて教えるときは、できるだけ各部分に分解して説明して。
-質問に対しては結論を最初に言え。
-プログラミングで、ファイル名と行数が分かる場合は明示すること。
+Consolidate cross-cutting concerns into shared code.
 
-## 禁止事項
-指示がない場合にcommitやpushは禁止
-秘密情報は直書きしない。.envに書き、.gitignoreで.envなど秘密情報を除外すること。
+### Tests
+Whenever you write new code or change code, other than comments, write unit tests.
+Update any existing tests that need to change.
+Write both success cases and failure cases.
 
-mainへの直接pushは禁止(指示があってもdevelop経由にする)
+### Things to avoid
+Avoid metaprogramming as much as possible. If it is necessary, or you think it would be better to use it, consult me in chat.
+
+## How to explain things
+When teaching something, break it down into its parts as much as possible.
+When answering a question, state the conclusion first.
+In programming topics, give the file name and line number when you know them.
+
+## docs
+Always read the docs when implementing something for the first time.
+When I ask for a fix in chat, read the docs if you think it is necessary.
+
+## Prohibited
+Do not commit or push unless instructed.
+Never hard-code secrets. Write them in .env, and exclude .env and other secrets with .gitignore.
+
+Do not push directly to main (even if instructed, go through develop).
